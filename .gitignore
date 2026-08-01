@@ -32,11 +32,15 @@ dist-ssr
 certs
 data
 _targets
+
+# Audacity sidecar files (do not commit)
+*.aup3-shm
+*.aup3-wal
 *.bak
 *.csv
 *.xlsx
 
-public/assets/videos
+public/assets
 public/verge3d-code-examples
 
 CLAUDE*
