@@ -9,12 +9,24 @@
 </head>
 <body style="background-color: #000; overflow: hidden">
 
-	<video id="video" loop="" muted="true" preload="auto" width="2064" height="2208" style="display: none">
-		<source src="assets/videos/Lake_Champlain_av1.mp4" />
-		<source src="assets/videos/Lake_Champlain.webm" />
-		<source src="assets/videos/Lake_Champlain.mp4" />
+	<!-- Visual video: feeds the WebGL texture and the XRQuadLayer. `muted` is a boolean
+	     attribute in HTML, so `muted="false"` still means muted. Kept genuinely muted here;
+	     audio comes from the hidden #audio element below. -->
+	<video id="video" loop="" muted playsinline preload="auto" width="2064" height="2208" style="display: none">
+		<source src="assets/videos/getup_full.av1.mp4" />
+		<source src="assets/videos/getup_full.av1.webm" />
 	</video>
 
+	<!-- Hidden audio-only copy used for sound. An <audio> element is used rather than a
+	     second <video> so the browser decodes only the audio track and not a second copy
+	     of the (large) AV1 video, which would double decode load on Quest. Same source
+	     file as #video, so the timelines stay comparable. -->
+	<audio id="audio" loop preload="auto" style="display: none">
+		<source src="assets/videos/getup_full.av1.mp4" />
+		<source src="assets/videos/getup_full.av1.webm" />
+	</audio>
+
 	<script type="module" src="src/main.js"></script>
+
 </body>
 </html>

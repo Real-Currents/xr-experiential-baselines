@@ -3,12 +3,94 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader";
 
 import loadManager from "../setup/setupLoadManager";
 
-import rotatingCube from "../objects/rotatingCube";
+import rotatingTorus from "../objects/rotatingTorus";
+
+import defaultVertexShader from "../shaders/default/vertexShader.glsl";
+import defaultFragmentShader from "../shaders/default/fragmentShader.glsl";
 
 const gltfLoader = new GLTFLoader(loadManager);
 
 const gloveGroup_01 = new THREE.Group();
 const gloveGroup_02 = new THREE.Group();
+
+/**
+ * Uniforms for the portal-effect torus material, mirroring threejs-portal-effect/src/setup/setupScene.js.
+ * `lights: true` on the ShaderMaterial is required once the scene has lights: the fragment shader
+ * includes <lights_fragment_begin>, so three compiles `directionalLights[NUM_DIR_LIGHTS]` and only
+ * wires the light uniform values when materialNeedsLights() is true (which for a ShaderMaterial
+ * requires material.lights === true). Without it three dereferences an empty uniform array and
+ * throws "Cannot read properties of undefined (reading 'direction')" on the first render.
+ */
+const torusUniforms = {
+    ...THREE.ShaderLib.physical.uniforms,
+    diffuse: { value: { r: 0.36, g: 0.51, b: 0.65 } },
+    roughness: { value: 0.5 },
+    amplitude: { value: 0.25 },
+    frequency: { value: 0.5 },
+    speed: { value: 0.3 },
+    time: { value: 1.0 },
+};
+
+/**
+ * Scene lighting. The glove GLBs use PBR MeshStandardMaterial with no unlit extension, so without
+ * lights they render black. Lights are added to `scene` (not stationaryContent) so they stay put
+ * when the stationary group is repositioned to track the viewer.
+ *
+ * Idempotent: `setupEnvironment` runs again on webglcontextrestored, which would otherwise add a
+ * second set of lights and brighten the scene each time. Any lights left over from a previous
+ * call are removed before the new ones are added.
+ */
+function setupSceneLights(scene) {
+
+    // Remove lights from a previous setupScene() call so they do not stack.
+    const existingLights = [];
+    scene.traverse((node) => {
+        if (node.isLight) existingLights.push(node);
+    });
+    for (const light of existingLights) {
+        if (light.parent) light.parent.remove(light);
+    }
+
+    const hemisphereLight = new THREE.HemisphereLight(0xffffff, 0x444444, 0.6);
+    scene.add(hemisphereLight);
+
+    const directionalLight = new THREE.DirectionalLight(0xffffff, 0.9);
+    directionalLight.position.set(-0.5, 10, -10);
+    scene.add(directionalLight);
+
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.3);
+    scene.add(ambientLight);
+
+    return { hemisphereLight, directionalLight, ambientLight };
+}
+
+/**
+ * Gloves are held right at the camera, so they must not be clipped or culled:
+ * - frustumCulled = false stops the bounding-volume cull when a hand overlaps the view
+ * - clippingPlanes = null makes sure no clipping plane is applied to the glove material
+ */
+function prepareGloveForCamera (gltfScene) {
+
+    gltfScene.traverse((node) => {
+
+        if (!node.isMesh) return;
+
+        node.frustumCulled = false;
+
+        const material = node.material;
+        if (!material) return;
+
+        const materials = Array.isArray(material) ? material : [material];
+        for (const mat of materials) {
+            if (mat.clippingPlanes !== null && mat.clippingPlanes !== undefined) {
+                mat.clippingPlanes = null;
+                mat.needsUpdate = true;
+            }
+        }
+
+    });
+
+}
 
 export default async function setupScene (
     scene,
@@ -16,7 +98,8 @@ export default async function setupScene (
     controllers,
     player,
     stationaryContent,
-    videoLayerManager
+    videoLayerManager,
+    audioSync = null
 ) {
 
     // Stationary (orientation-only) content lives under stationaryContent in main.js; this subtree stays full 6DoF.
@@ -33,13 +116,18 @@ export default async function setupScene (
 
     // Load the glove model
     gltfLoader.load('assets/glove_01.glb', (gltf) => {
+        prepareGloveForCamera(gltf.scene);
         gloveGroup_01.add(gltf.scene);
     });
 
     // Load the glove model
     gltfLoader.load('assets/glove_02.glb', (gltf) => {
+        prepareGloveForCamera(gltf.scene);
         gloveGroup_02.add(gltf.scene);
     });
+
+    // Scene lighting for the PBR glove materials (they render black without it)
+    setupSceneLights(scene);
 
     const sceneGroup = new THREE.Group();
 
@@ -53,11 +141,19 @@ export default async function setupScene (
     sceneGroup.translateY(sceneY);
     sceneGroup.translateZ(sceneZ);
 
+    // Portal-effect torus: replaces the rotating cube, using the same ShaderMaterial setup
+    // as threejs-portal-effect/src/setup/setupScene.js.
+    rotatingTorus.material = new THREE.ShaderMaterial({
+        uniforms: torusUniforms,
+        vertexShader: defaultVertexShader,
+        fragmentShader: defaultFragmentShader,
+        lights: true,
+    });
+
     // Place objects
-    // rotatingCube.position.copy(sceneDataIn.spawnPosition || new THREE.Vector3(0, 0, -2));
-    rotatingCube.position.copy(new THREE.Vector3(0.0, 0.5, -5.0));
-    rotatingCube.name = "spawned-box-" + Date.now();
-    stationaryContent.add(rotatingCube);
+    rotatingTorus.position.copy(new THREE.Vector3(0.0, 0.5, -5.0));
+    rotatingTorus.name = "spawned-torus-" + Date.now();
+    stationaryContent.add(rotatingTorus);
 
     return function updateScene (currentSession, delta, time, sceneDataIn, sceneDataOut) {
 
@@ -95,6 +191,7 @@ export default async function setupScene (
             for (const event of sceneDataIn) {
                 if (event.action === "start_video") {
                     videoLayerManager.video.play();
+                    if (audioSync) audioSync.play();
                 } else if (event.action === "toggle_grid") {
                     if (stationaryContent.gridMeshes) {
                         Object.values(stationaryContent.gridMeshes).forEach(mesh => {
@@ -117,7 +214,7 @@ export default async function setupScene (
         // 4. Preserve existing children: never set stationaryContent.visible = false globally.
         //    Target specific children only (by name, userData, or via stationaryContent.gridMeshes).
 
-        rotatingCube.rotX(0.01);
-        rotatingCube.rotY(0.01);
+        rotatingTorus.rotX(0.01);
+        rotatingTorus.rotY(0.01);
     }
 }

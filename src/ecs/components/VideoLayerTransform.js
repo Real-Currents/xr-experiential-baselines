@@ -11,7 +11,7 @@ export function createVideoLayerTransform(overrides = {}) {
         offset: overrides.offset || new THREE.Vector3(0, 0, 0),
         velocity: overrides.velocity || new THREE.Vector3(0, 0, 0),
         speed: overrides.speed ?? 1.5,
-        maxOffset: overrides.maxOffset ?? 5.0,
+        maxOffset: overrides.maxOffset ?? 10.0,
         smoothing: overrides.smoothing ?? 5.0,
         deadzone: overrides.deadzone ?? 0.15,
     };

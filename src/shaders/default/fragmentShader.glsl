@@ -183,5 +183,5 @@ void main() {
     #include <lights_fragment_end>
 
     // gl_FragColor = vec4(1, 0, 0, 1);
-    gl_FragColor = vec4(vNormal * 0.5 + 0.5, 1);
+    gl_FragColor = vec4(vNormal * 0.25 + 0.75, 1);
 }

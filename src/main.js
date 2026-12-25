@@ -14,6 +14,7 @@ import setupScene from "./setup/setupScene";
 import setupPortalClippingPlanes from "./setup/setupPortalClippingPlanes";
 import setupVideoLayerManager from "./setup/setupVideoLayerManager";
 import setupGridEnvironment from "./setup/setupGridEnvironment";
+import setupAudioSync from "./setup/setupAudioSync";
 import createSubtitlePanel from "./ui/SubtitlePanel";
 import { checkControllerAction } from "./controllers";
 import {
@@ -35,11 +36,29 @@ let waiting_for_confirmation = false;
 /** Persisted across animation frames (must not be redeclared inside render). */
 let xrLayerQuadVideo = null;
 
+/**
+ * Last video layer offset Z reported to the subtitle panel and console (null = not yet reported).
+ * Persisted across animation frames so we only update the text when the value actually changes.
+ */
+let lastVideoOffsetZ = null;
+
+/** Minimum change in Z (meters) before the subtitle panel and console are updated. */
+const VIDEO_OFFSET_REPORT_EPSILON = 1e-4;
+
+/**
+ * Minimum interval (ms) between console reports of the video layer position. The offset
+ * changes every frame while the thumbstick is held, so without this the log floods.
+ */
+const VIDEO_OFFSET_LOG_INTERVAL_MS = 250;
+
+/** Timestamp of the last console report of the video layer position. */
+let lastVideoOffsetLogTime = 0;
+
 setTimeout(function init () {
 
     console.log("Initiate WebXR Layers scene (passthrough-first: immersive-ar + optional layers).");
 
-    let camera, controls, renderer, player, video, videoLayerManager, subtitlePanel;
+    let camera, controls, renderer, player, video, videoLayerManager, subtitlePanel, audioSync;
 
     const body = document.body;
 
@@ -73,7 +92,10 @@ setTimeout(function init () {
 
     container.appendChild( renderer.domElement );
 
-    camera = new THREE.PerspectiveCamera( 70, previewWindow.width / previewWindow.height, 1, 2000 );
+    // Near plane 0.01: gloves sit within ~0.2m of the head and are clipped by a 1m near plane.
+    // three's WebXRManager.updateCamera copies camera.near onto the XR eye cameras, so this
+    // value governs clipping in immersive sessions too. Far stays at 2000.
+    camera = new THREE.PerspectiveCamera( 70, previewWindow.width / previewWindow.height, 0.01, 2000 );
     camera.layers.enable( 1 ); // render left view when no stereo available
     camera.position.set(0.0, 0.0, 0.0);
 
@@ -171,6 +193,12 @@ setTimeout(function init () {
     const videoReducer = 0.090579710;
 
     video = document.getElementById( 'video' );
+
+    // Hidden unmuted copy of the same media, used only for audio. The visual video stays
+    // muted so it never produces sound of its own.
+    const audioElement = document.getElementById( 'audio' );
+    audioSync = setupAudioSync(video, audioElement);
+
     // document.body.appendChild(video);
     // video.loop = true;
     // video.src = 'assets/videos/Lake_Champlain.webm';
@@ -181,6 +209,7 @@ setTimeout(function init () {
 
     container.addEventListener( 'click', function () {
         video.play();
+        audioSync.play();
     });
 
     // 6th arg `videoCenterY`: WebGL stereo mesh vertical offset (see 4efab14 "Vertically recenter video mesh layer").
@@ -216,7 +245,7 @@ setTimeout(function init () {
         world.addComponent(videoEntity, VideoLayerTransform.type, VideoLayerTransform.create());
         world.registerSystem(new VideoLayerMovementSystem(controllers, stationaryContent));
 
-        const updateScene = await setupScene(scene, camera, controllers, player, stationaryContent, videoLayerManager);
+        const updateScene = await setupScene(scene, camera, controllers, player, stationaryContent, videoLayerManager, audioSync);
 
         // Subtitle panel: head-locked with smooth-follow physics
         subtitlePanel = createSubtitlePanel("Welcome...");
@@ -302,6 +331,41 @@ setTimeout(function init () {
             if (videoOffset && videoLayerManager.webGLVideo) {
                 videoLayerManager.webGLVideo.position.copy(videoOffset);
             }
+
+            // Report the video layer position only when it actually changes, to avoid
+            // troika text sync churn on every frame. The first frame only records the
+            // baseline, so the "Welcome..." subtitle survives until the layer is moved.
+            if (videoOffset) {
+
+                if (lastVideoOffsetZ === null) {
+
+                    lastVideoOffsetZ = videoOffset.z;
+
+                } else if (Math.abs(videoOffset.z - lastVideoOffsetZ) > VIDEO_OFFSET_REPORT_EPSILON) {
+
+                    lastVideoOffsetZ = videoOffset.z;
+
+                    // Layer position in the stationary origin frame: base.z + offset.z.
+                    // This is NOT world Z -- updateVideoQuadLayerPosition() additionally adds
+                    // the viewer position V in XR, so the world position moves with the user.
+                    const baseZ = videoLayerManager.videoQuadLayerBasePosition.z;
+                    const layerZ = baseZ + videoOffset.z;
+                    const message = `Video layer Z: ${layerZ.toFixed(2)} (offset ${videoOffset.z >= 0 ? '+' : ''}${videoOffset.z.toFixed(2)})`;
+
+                    if (subtitlePanel) subtitlePanel.setText(message);
+
+                    // Throttle the console: the offset changes every frame while the stick is
+                    // held, which would otherwise flood the log at frame rate.
+                    const now = performance.now();
+                    if (now - lastVideoOffsetLogTime > VIDEO_OFFSET_LOG_INTERVAL_MS) {
+                        lastVideoOffsetLogTime = now;
+                        console.log(message);
+                    }
+                }
+            }
+
+            // Keep the hidden audio element in step with the video
+            if (audioSync) audioSync.update();
 
             if (stationaryActive && xrLayerQuadVideo !== null && viewerMid) {
 
@@ -501,6 +565,7 @@ setTimeout(function init () {
         }
 
         video.play();
+        audioSync.play();
     }
 
     function onSessionEnded (session) {

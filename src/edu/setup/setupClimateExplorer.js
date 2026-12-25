@@ -12,7 +12,8 @@ export default async function setupClimateExplorer (
     camera,
     controllers,
     player,
-    videoLayerManager
+    videoLayerManager,
+    audioSync = null
 ) {
 
     console.log('Setting up Climate Data Spatial Explorer with Critical Framework...');
@@ -142,6 +143,8 @@ export default async function setupClimateExplorer (
                 if (sceneDataIn["action"] === "start_video") {
                     if (videoLayerManager && videoLayerManager.video) {
                         videoLayerManager.video.play();
+                        // Keep the hidden audio element in step with the video.
+                        if (audioSync) audioSync.play();
                     }
                 }
             }

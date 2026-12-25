@@ -12,7 +12,8 @@ export default async function setupExperienceLauncher (
     camera,
     controllers,
     player,
-    videoLayerManager
+    videoLayerManager,
+    audioSync = null
 ) {
 
     console.log('Setting up Experience Launcher - Critical Analysis Framework...');
@@ -43,7 +44,8 @@ export default async function setupExperienceLauncher (
         camera,
         controllers,
         player,
-        videoLayerManager
+        videoLayerManager,
+        audioSync
     });
 
     return function updateScene (currentSession, delta, time, sceneDataIn, sceneDataOut) {
@@ -326,7 +328,8 @@ async function selectExperience(index, setupParams) {
             setupParams.camera,
             setupParams.controllers,
             setupParams.player,
-            setupParams.videoLayerManager
+            setupParams.videoLayerManager,
+            setupParams.audioSync
         );
         
         console.log(`${selected.name} loaded successfully`);
