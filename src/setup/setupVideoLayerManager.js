@@ -43,7 +43,26 @@ export default function setupVideoLayerManager (
     // Detect Wolvic browser
     const isWolvic = /Wolvic/i.test(navigator.userAgent);
 
-    const texture = new THREE.Texture(video);
+    // three.js sizes a video texture's GPU storage from the element's width/height
+    // attributes (not videoWidth/videoHeight). index.html hardcodes 2064x2208, but the
+    // AV1 MP4 is 4128x2208 (side-by-side), so every frame upload overflowed the storage
+    // ("glTexSubImage2D: Offset overflows texture dimensions") and the video never drew.
+    // Keep the attributes equal to the decoded size of whichever source the browser picked.
+    function syncVideoElementSize () {
+        if (video.videoWidth > 0 && video.videoHeight > 0) {
+            video.width = video.videoWidth;
+            video.height = video.videoHeight;
+        }
+    }
+    syncVideoElementSize();
+    video.addEventListener('loadedmetadata', syncVideoElementSize);
+
+    // VideoTexture, not Texture: three.js uploads a VideoTexture with texImage2D, which
+    // Chromium copies on the GPU (~2 ms for 4128x2208). A plain Texture goes through
+    // texStorage2D + texSubImage2D, which falls back to a CPU copy (~700 ms per frame)
+    // and held the page at single-digit FPS. VideoTexture also flags new frames itself
+    // via requestVideoFrameCallback.
+    const texture = new THREE.VideoTexture(video);
 
     // Starting with Three.js r152, a "linear workflow" was enabled by default,
     // where sRGB input colors are converted to linear color space for rendering,
@@ -63,7 +82,15 @@ export default function setupVideoLayerManager (
         texture.colorSpace = THREE.SRGBColorSpace;
     }
 
+    // A 4128x2208 frame is expensive to upload. Without these, three.js also regenerated
+    // all 12 mipmap levels on every upload. The video plane is viewed close to 1:1, so plain
+    // linear filtering is enough.
+    texture.minFilter = THREE.LinearFilter;
+    texture.generateMipmaps = false;
+
     let textureUpdateInterval = 0;
+    /** currentTime of the frame last sent to the GPU; skip re-uploading an unchanged (e.g. paused) frame. */
+    let lastUploadedVideoTime = -1;
 
     let initialized = false;
 
@@ -78,7 +105,8 @@ export default function setupVideoLayerManager (
 
             if (textureUpdateInterval < 1) {
                 textureUpdateInterval = setInterval(function () {
-                    if (video.readyState >= video.HAVE_CURRENT_DATA) {
+                    if (video.readyState >= video.HAVE_CURRENT_DATA && video.currentTime !== lastUploadedVideoTime) {
+                        lastUploadedVideoTime = video.currentTime;
                         texture.needsUpdate = true;
                     }
                 }, 1000 / 24);
