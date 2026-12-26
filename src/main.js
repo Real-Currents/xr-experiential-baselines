@@ -15,7 +15,9 @@ import setupPortalClippingPlanes from "./setup/setupPortalClippingPlanes";
 import setupVideoLayerManager from "./setup/setupVideoLayerManager";
 import setupGridEnvironment from "./setup/setupGridEnvironment";
 import setupAudioSync from "./setup/setupAudioSync";
+import selectVideoSource from "./setup/selectVideoSource";
 import createSubtitlePanel from "./ui/SubtitlePanel";
+import createVideoDelaySlider from "./ui/VideoDelaySlider";
 import { checkControllerAction } from "./controllers";
 import {
     getViewerMidpoint,
@@ -197,6 +199,8 @@ setTimeout(function init () {
     // Hidden unmuted copy of the same media, used only for audio. The visual video stays
     // muted so it never produces sound of its own.
     const audioElement = document.getElementById( 'audio' );
+    // Headsets play the full AV1 file; desktop browsers get a lighter encode (see selectVideoSource).
+    selectVideoSource([video, audioElement]);
     audioSync = setupAudioSync(video, audioElement);
 
     // document.body.appendChild(video);
@@ -250,6 +254,11 @@ setTimeout(function init () {
         // Subtitle panel: head-locked with smooth-follow physics
         subtitlePanel = createSubtitlePanel("Welcome...");
         subtitlePanel.initSubtitleLayer(scene);
+
+        // "Video delay" slider (0-1500 ms) inside the Welcome panel, below the text.
+        const videoDelaySlider = createVideoDelaySlider(audioSync, renderer, camera, container);
+        subtitlePanel.addWidget(videoDelaySlider.group, videoDelaySlider.width, videoDelaySlider.height);
+
 
         renderer.setAnimationLoop(function render (t, frame ) {
 

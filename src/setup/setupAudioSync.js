@@ -2,8 +2,18 @@
  * Audio sync for the hidden #audio element.
  *
  * The visual video (#video) is muted and feeds the WebGL texture / XRQuadLayer. The hidden
- * #audio element plays the same file's audio track and is kept in step with the video by
- * seeking it to `video.currentTime + AUDIO_OFFSET_MS`.
+ * #audio element plays the same file's audio track and is kept in step with the video's
+ * `currentTime + AUDIO_OFFSET_MS`:
+ *
+ *  - On start, resume and video seeks it is seeked once into place.
+ *  - After that, small drift is corrected by nudging `audio.playbackRate` a few percent,
+ *    which is inaudible (pitch is preserved) and never stalls.
+ *  - Only a large drift (HARD_SEEK_SECONDS) triggers another seek, at most once per
+ *    SEEK_COOLDOWN_SECONDS.
+ *
+ * Seeking on every small drift does not work: a seek stalls the audio ('waiting') for longer
+ * than the tolerance on desktop browsers, so it lands behind again and seeks again, in a loop
+ * (observed: ~2 seeks/s, audio running at ~0.9x with a glitch on every seek).
  *
  * Seeking is used rather than a Web Audio DelayNode because a DelayNode can only delay
  * audio; seeking lets the offset be negative (audio behind the picture) as well.
@@ -11,22 +21,44 @@
 
 /**
  * Audio offset in milliseconds. Positive = audio plays ahead of the video,
- * negative = audio lags behind. Clamped to [-100, 100].
+ * negative = audio lags behind. Clamped to [-1500, 1500]. A positive offset is the same as
+ * delaying the video: the "Video delay" slider on the Welcome panel sets it via setOffsetMs().
+ * 750: on desktop Chromium the audio was heard ~750 ms behind the picture (tuned by ear).
  */
-export const AUDIO_OFFSET_MS = 0;
+export const AUDIO_OFFSET_MS = 750;
 
 /** Maximum magnitude of the offset, in milliseconds. */
-const AUDIO_OFFSET_LIMIT_MS = 100;
+export const AUDIO_OFFSET_LIMIT_MS = 1500;
+
+/** After the offset stops changing for this long, re-seek the audio into place. */
+const OFFSET_CHANGE_SETTLE_MS = 300;
 
 /**
- * Drift tolerance in seconds. Correction only fires when the pair has actually drifted,
- * so we do not seek (and glitch) on every frame.
- *
- * This tolerance bounds the accuracy of the offset: with a 20 ms tolerance, a requested
- * 100 ms offset lands somewhere in roughly 80-120 ms. Lower it for finer control at the
- * cost of more seeks (and more audible glitch risk) -- tune on the headset.
+ * Drift tolerance in seconds (dead band). Within it the audio plays at the video's rate;
+ * beyond it the rate is nudged. This bounds the accuracy of the offset: with 20 ms, a
+ * requested 100 ms offset lands somewhere in roughly 80-120 ms.
  */
 export const DRIFT_TOLERANCE_SECONDS = 0.02;
+
+/**
+ * Rate correction: playbackRate = videoRate * (1 + clamp(drift * GAIN, +/-MAX)).
+ * With GAIN 0.5 and MAX 0.05, a 100 ms drift plays the audio 5% fast/slow and closes in ~2 s.
+ */
+export const RATE_CORRECTION_GAIN = 0.5;
+export const RATE_CORRECTION_MAX = 0.05;
+
+/** Drift beyond which rate nudging would take too long and we seek instead. */
+export const HARD_SEEK_SECONDS = 0.5;
+
+/**
+ * A seek stalls the audio while it rebuffers (~0.6 s on desktop Chromium, measured), so a
+ * seek aimed at the video's current time lands that far behind. Each seek is therefore aimed
+ * ahead by the measured stall, averaged over recent seeks and capped at this value.
+ */
+const SEEK_LEAD_MAX_SECONDS = 1.5;
+
+/** Minimum time between drift-triggered seeks, so a slow seek cannot start a seek loop. */
+export const SEEK_COOLDOWN_SECONDS = 2;
 
 /**
  * Guard against the audio and video landing on opposite sides of the loop point.
@@ -91,15 +123,50 @@ function loopDelta (from, to, duration) {
  *
  * @param {HTMLVideoElement} videoEl - the muted visual video
  * @param {HTMLVideoElement} audioEl - the hidden unmuted audio video
- * @param {number} [offsetMs] - audio offset in milliseconds, clamped to +/-100
- * @returns {{ play: function, update: function, offsetMs: number }}
+ * @param {number} [offsetMs] - audio offset in milliseconds, clamped to +/-1500
+ * @returns {{ play: function, update: function, setOffsetMs: function, offsetMs: number }}
  */
 export default function setupAudioSync (videoEl, audioEl, offsetMs = AUDIO_OFFSET_MS) {
 
-    const offsetSeconds = clampAudioOffsetMs(offsetMs) / 1000;
+    let offsetMsValue = clampAudioOffsetMs(offsetMs);
+    let offsetSeconds = offsetMsValue / 1000;
+    let offsetSettleTimer = 0;
+
+    /**
+     * Change the audio offset while playing. The new value applies at once to the drift
+     * target; once it stops changing (slider released) the audio is re-seeked into place
+     * instead of being rate-nudged across a large step.
+     *
+     * @param {number} ms - offset in milliseconds, clamped to +/-1500
+     */
+    function setOffsetMs (ms) {
+        offsetMsValue = clampAudioOffsetMs(ms);
+        offsetSeconds = offsetMsValue / 1000;
+        clearTimeout(offsetSettleTimer);
+        offsetSettleTimer = setTimeout(() => { needsHardSync = true; }, OFFSET_CHANGE_SETTLE_MS);
+    }
 
     /** True while a seek correction is in flight, to avoid stacking seeks. */
     let seeking = false;
+
+    /** Seek into place on the next update (start, resume, video seek) instead of nudging. */
+    let needsHardSync = true;
+
+    /** performance.now() of the last drift-triggered seek, for the cooldown. */
+    let lastSeekAt = -Infinity;
+
+    /** Estimated audio stall per seek, in seconds; the next seek aims this far ahead. */
+    let seekLeadSeconds = 0;
+
+    /** The rate the audio should play at when in sync: the video's own rate. */
+    function baseRate () {
+        return videoEl ? videoEl.playbackRate : 1;
+    }
+
+    function setAudioRate (rate) {
+        // Avoid redundant assignments: each one fires 'ratechange' on the audio element.
+        if (Math.abs(audioEl.playbackRate - rate) > 1e-4) audioEl.playbackRate = rate;
+    }
 
     /**
      * Start the audio. Called from user gestures and from the video's own 'play' event.
@@ -129,6 +196,7 @@ export default function setupAudioSync (videoEl, audioEl, offsetMs = AUDIO_OFFSE
         // stays silent for the rest of the session.
         videoEl.addEventListener('play', () => {
             audioEl.playbackRate = videoEl.playbackRate;
+            needsHardSync = true;
             play();
         });
 
@@ -136,6 +204,7 @@ export default function setupAudioSync (videoEl, audioEl, offsetMs = AUDIO_OFFSE
         // fire again at that point, so without this the audio would stay paused for good
         // after the first stall.
         videoEl.addEventListener('playing', () => {
+            needsHardSync = true;
             play();
         });
 
@@ -158,14 +227,16 @@ export default function setupAudioSync (videoEl, audioEl, offsetMs = AUDIO_OFFSE
             audioEl.playbackRate = videoEl.playbackRate;
         });
 
-        // The video's own seeking does not need handling: the next update() corrects the
-        // audio to the new position.
+        // After the video seeks, put the audio straight into place rather than nudging.
+        videoEl.addEventListener('seeked', () => {
+            needsHardSync = true;
+        });
 
     }
 
     /**
-     * Per-frame drift correction. Cheap: it only seeks when the pair has drifted
-     * beyond the tolerance.
+     * Per-frame drift correction. Cheap: it adjusts playbackRate, and seeks only on
+     * start/resume or a large drift.
      */
     function update () {
         if (!audioEl || !videoEl) return;
@@ -179,7 +250,11 @@ export default function setupAudioSync (videoEl, audioEl, offsetMs = AUDIO_OFFSE
         // Compare positions in loop space so being on opposite sides of the loop point
         // is not mistaken for a huge drift.
         const delta = loopDelta(audioEl.currentTime, target, duration);
-        if (Math.abs(delta) <= DRIFT_TOLERANCE_SECONDS) return;
+        if (Math.abs(delta) <= DRIFT_TOLERANCE_SECONDS) {
+            needsHardSync = false;
+            setAudioRate(baseRate());
+            return;
+        }
 
         // Near the loop point the two elements can still be on opposite sides of the
         // wrap, so a correction would be a seek across the whole clip. Skip it; the
@@ -191,16 +266,49 @@ export default function setupAudioSync (videoEl, audioEl, offsetMs = AUDIO_OFFSE
         if (duration > 0) {
             const wrapped = ((rawTarget % duration) + duration) % duration;
             const distanceToLoop = Math.min(wrapped, duration - wrapped);
-            if (distanceToLoop < LOOP_GUARD_SECONDS) return;
+            if (distanceToLoop < LOOP_GUARD_SECONDS) {
+                setAudioRate(baseRate());
+                return;
+            }
+        }
+
+        const now = performance.now();
+        const largeDrift = Math.abs(delta) >= HARD_SEEK_SECONDS;
+        const cooledDown = (now - lastSeekAt) >= SEEK_COOLDOWN_SECONDS * 1000;
+
+        if (!needsHardSync && !(largeDrift && cooledDown)) {
+            // Small drift, or a large one inside the cooldown: nudge the rate. Positive
+            // delta means the audio is behind, so play it slightly faster.
+            const correction = Math.max(-RATE_CORRECTION_MAX,
+                Math.min(RATE_CORRECTION_MAX, delta * RATE_CORRECTION_GAIN));
+            setAudioRate(baseRate() * (1 + correction));
+            return;
         }
 
         // Set the flag only after the assignment succeeds. If the seek throws, the flag
         // stays false so the next frame can retry -- otherwise the flag would latch on
         // forever and drift correction would never run again.
         try {
-            audioEl.currentTime = target;
+            setAudioRate(baseRate());
+            audioEl.currentTime = resolveTarget(target + seekLeadSeconds * baseRate(), duration);
+            needsHardSync = false;
+            lastSeekAt = now;
             seeking = true;
             audioEl.addEventListener('seeked', () => { seeking = false; }, { once: true });
+            // Measure how long the audio was stalled by this seek ('playing' fires when it
+            // resumes; if it never stalled, the 'seeked' time is used) and fold it into the lead.
+            const measure = () => {
+                audioEl.removeEventListener('playing', measure);
+                audioEl.removeEventListener('seeked', onSeeked);
+                const stall = Math.min(SEEK_LEAD_MAX_SECONDS, (performance.now() - now) / 1000);
+                seekLeadSeconds = seekLeadSeconds === 0 ? stall : 0.5 * seekLeadSeconds + 0.5 * stall;
+            };
+            const onSeeked = () => {
+                // No stall: resume was immediate.
+                if (!audioEl.paused && audioEl.readyState >= audioEl.HAVE_FUTURE_DATA) measure();
+            };
+            audioEl.addEventListener('playing', measure);
+            audioEl.addEventListener('seeked', onSeeked);
         } catch (err) {
             // Seeking can throw if the media is not seekable yet; ignore and retry next frame.
             seeking = false;
@@ -210,6 +318,7 @@ export default function setupAudioSync (videoEl, audioEl, offsetMs = AUDIO_OFFSE
     return {
         play,
         update,
-        offsetMs: clampAudioOffsetMs(offsetMs),
+        setOffsetMs,
+        get offsetMs () { return offsetMsValue; },
     };
 }
