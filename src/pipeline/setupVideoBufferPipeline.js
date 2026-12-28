@@ -4,8 +4,9 @@ import { TextureFrameSink, VideoElementFrameSink } from './FrameSink.js';
 import Mp4FileSource from './sources/Mp4FileSource.js';
 import selectVideoSource, { DESKTOP_VIDEO_SRC } from '../setup/selectVideoSource.js';
 import { DEFAULT_VIDEO_DELAY_MS } from '../config/videoDelay.js';
+import { assetUrl } from '../config/assetBase.js';
 
-const FULL_VIDEO_SRC = 'assets/videos/getup_full.av1.mp4';
+const FULL_VIDEO_SRC = assetUrl('assets/videos/getup_full.av1.mp4');
 const HEADSET_UA = /OculusBrowser|Quest|Pico|Wolvic|VR/i;
 
 /** True when the page was opened with `?pipeline=buffer`. The default path is unchanged. */

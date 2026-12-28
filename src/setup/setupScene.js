@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader";
 
 import loadManager from "../setup/setupLoadManager";
+import { assetUrl } from "../config/assetBase";
 
 import rotatingTorus from "../objects/rotatingTorus";
 
@@ -115,13 +116,13 @@ export default async function setupScene (
     }
 
     // Load the glove model
-    gltfLoader.load('assets/glove_01.glb', (gltf) => {
+    gltfLoader.load(assetUrl('assets/glove_01.glb'), (gltf) => {
         prepareGloveForCamera(gltf.scene);
         gloveGroup_01.add(gltf.scene);
     });
 
     // Load the glove model
-    gltfLoader.load('assets/glove_02.glb', (gltf) => {
+    gltfLoader.load(assetUrl('assets/glove_02.glb'), (gltf) => {
         prepareGloveForCamera(gltf.scene);
         gloveGroup_02.add(gltf.scene);
     });

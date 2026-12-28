@@ -213,8 +213,8 @@ setTimeout(function init () {
 
     // document.body.appendChild(video);
     // video.loop = true;
-    // video.src = 'assets/videos/Lake_Champlain.webm';
-    // video.src = 'assets/videos/Lake_Champlain.mp4';
+    // video.src = assetUrl('assets/videos/Lake_Champlain.webm');  // via src/config/assetBase.js
+    // video.src = assetUrl('assets/videos/Lake_Champlain.mp4');
     // video.width = previewWindow.width;
     // video.height = previewWindow.height;
     // video.play();

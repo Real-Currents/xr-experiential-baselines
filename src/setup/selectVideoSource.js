@@ -16,7 +16,9 @@
  * Override for testing with the URL query `?video=full` or `?video=desktop`.
  */
 
-export const DESKTOP_VIDEO_SRC = 'assets/videos/getup_full.desktop.h264.gop05.mp4';
+import { assetUrl } from '../config/assetBase.js';
+
+export const DESKTOP_VIDEO_SRC = assetUrl('assets/videos/getup_full.desktop.h264.gop05.mp4');
 
 const HEADSET_UA = /OculusBrowser|Quest|Pico|Wolvic|VR/i;
 

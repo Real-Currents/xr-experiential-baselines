@@ -1,0 +1,31 @@
+{
+  "appRoot": "bafybeic2bxvbuvnxupumx5gyeljhqhec2nhtojweahu54cihzab3hmkorm",
+  "assetsRoot": "bafybeigln3eca6wl6fdopmkkq5cz6jrgtgoal36tr3myizv47mc3nudrgm",
+  "mfsPath": "/xr-experiential-baselines-app",
+  "cidVersion": 1,
+  "rawLeaves": true,
+  "chunker": "size-262144",
+  "generatedAt": "2026-12-28T18:49:03.583Z",
+  "files": {
+    "assets/app-DHNrXOAg.js": {
+      "cid": "bafybeiaeimekw4fagiwgnasldpma4o7uqhfvrkjez4xh77mzaocbjgroyi",
+      "size": 1682206
+    },
+    "assets/main-Blb8G3nm.js": {
+      "cid": "bafkreihkd7psn7r2amwsydnd323q2bvwht23flb4diurtjvcdpnsd4rpby",
+      "size": 737
+    },
+    "assets/main-CnhV7Wt7.css": {
+      "cid": "bafkreia2jh22ershmmcs2737konlirtbxb6uxr6tgjujekj3clkxnohndi",
+      "size": 602
+    },
+    "assets/mp4box.all-DYb3mDdp.js": {
+      "cid": "bafkreicb52wzdn5yiusc6njqdhci4olxassd4t63wptrm3uob33hmgzwsm",
+      "size": 210326
+    },
+    "index.html": {
+      "cid": "bafkreigjos2zr6mw6g2n4dw3xttrf6tqbehwzqex7s6tnptqpt2ljpeyam",
+      "size": 1418
+    }
+  }
+}

@@ -43,7 +43,8 @@
     }
   },
   "scripts": {
-    "build": "vite build",
+    "build": "VITE_ASSET_SOURCE=local vite build",
+    "build:ipfs": "VITE_ASSET_SOURCE=local IPFS_BUILD=1 vite build --outDir dist-ipfs --emptyOutDir && node scripts/ipfs-publish.mjs app dist-ipfs",
     "dev": "vite --host 0.0.0.0",
     "format": "prettier --write .",
     "lint": "eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 0",
@@ -52,6 +53,7 @@
     "start": "vite --host 0.0.0.0 --open",
     "start:adb-port-forwarding": "adb reverse tcp:5173 tcp:5173",
     "test": "jest --no-cache --passWithNoTests",
-    "test:clean": "jest --clearCache"
+    "test:clean": "jest --clearCache",
+    "ipfs:publish": "node scripts/ipfs-publish.mjs assets"
   }
 }
