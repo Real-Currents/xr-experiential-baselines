@@ -19,6 +19,7 @@ import selectVideoSource from "./setup/selectVideoSource";
 import setupVideoBufferPipeline, { isBufferPipelineRequested } from "./pipeline/setupVideoBufferPipeline";
 import createSubtitlePanel from "./ui/SubtitlePanel";
 import createVideoDelaySlider from "./ui/VideoDelaySlider";
+import { rayHitsVideoPlane, togglePlayback } from "./ui/videoPlaneToggle";
 import { checkControllerAction } from "./controllers";
 import {
     getViewerMidpoint,
@@ -218,9 +219,44 @@ setTimeout(function init () {
     // video.height = previewWindow.height;
     // video.play();
 
-    container.addEventListener( 'click', function () {
+    // Clicking the VideoPlane toggles playback: start (or restart) when paused, pause when
+    // playing. A click anywhere else only starts playback, as before. A click that ends an
+    // OrbitControls drag is ignored, so rotating the view never pauses the video.
+    const CLICK_MAX_TRAVEL_PX = 5;
+    const videoPlaneRaycaster = new THREE.Raycaster();
+    const videoPlanePointer = new THREE.Vector2();
+    let pointerDownAt = null;
+
+    container.addEventListener( 'pointerdown', function (event) {
+        pointerDownAt = { x: event.clientX, y: event.clientY };
+    });
+
+    function clickHitsVideoPlane (event) {
+        if (!videoLayerManager || !camera || !renderer) return false;
+        const rect = renderer.domElement.getBoundingClientRect();
+        videoPlanePointer.set(
+            ((event.clientX - rect.left) / rect.width) * 2 - 1,
+            -((event.clientY - rect.top) / rect.height) * 2 + 1
+        );
+        videoPlaneRaycaster.setFromCamera(videoPlanePointer, camera);
+        return rayHitsVideoPlane(videoPlaneRaycaster.ray, {
+            webGLVideo: videoLayerManager.webGLVideo,
+            quadLayer: xrLayerQuadVideo,
+        });
+    }
+
+    function startPlayback () {
         if (!useBufferPipeline) video.play();
         audioSync.play();
+    }
+
+    container.addEventListener( 'click', function (event) {
+        const down = pointerDownAt;
+        pointerDownAt = null;
+        if (down && Math.hypot(event.clientX - down.x, event.clientY - down.y) > CLICK_MAX_TRAVEL_PX) return;
+
+        if (clickHitsVideoPlane(event)) togglePlayback(audioSync, startPlayback);
+        else startPlayback();
     });
 
     // 6th arg `videoCenterY`: WebGL stereo mesh vertical offset (see 4efab14 "Vertically recenter video mesh layer").
@@ -336,6 +372,23 @@ setTimeout(function init () {
                         if (gt) {
                             gt.showGrid = !gt.showGrid;
                             stationaryContent.edit = gt.showGrid;
+                        }
+                    } else if (
+                        typeof event.action === "string"
+                        && event.action.startsWith("Trigger on")
+                        && event.controller_vector
+                    ) {
+                        // Trigger aimed at the VideoPlane (or its XR quad layer): toggle playback.
+                        const { position, quaternion } = event.controller_vector;
+                        const ray = new THREE.Ray(
+                            position.clone(),
+                            new THREE.Vector3(0, 0, -1).applyQuaternion(quaternion)
+                        );
+                        if (rayHitsVideoPlane(ray, {
+                            webGLVideo: videoLayerManager.webGLVideo,
+                            quadLayer: xrLayerQuadVideo,
+                        })) {
+                            togglePlayback(audioSync, startPlayback);
                         }
                     }
                 }

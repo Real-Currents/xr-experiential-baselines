@@ -84,6 +84,13 @@ export default function setupVideoBufferPipeline ({ video, audioElement, webGLVi
         play () {
             return audioElement.play();
         },
+        /** Pause the clock (the sound); the buffer stops presenting new frames with it. */
+        pause () {
+            if (!audioElement.paused) audioElement.pause();
+        },
+        get paused () {
+            return audioElement.paused;
+        },
         update () {
             source.tick();
             buffer.tick();

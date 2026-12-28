@@ -360,8 +360,19 @@ export default function setupAudioSync (videoEl, audioEl, offsetMs = AUDIO_OFFSE
         seekVideo(resolveTarget(target + seekLeadSeconds * baseRate(), duration), true, now);
     }
 
+    /**
+     * Pause the clock. The audio 'pause' handler above freezes the video with it.
+     * @returns {void}
+     */
+    function pause () {
+        if (audioEl && !audioEl.paused) audioEl.pause();
+    }
+
     return {
         play,
+        pause,
+        /** True while the clock (the audio) is not running, including before the first play. */
+        get paused () { return !audioEl || audioEl.paused; },
         update,
         setOffsetMs,
         get offsetMs () { return offsetMsValue; },
