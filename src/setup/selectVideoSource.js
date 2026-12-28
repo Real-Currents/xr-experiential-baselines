@@ -1,5 +1,6 @@
 /**
- * Pick which encode of the clip the #video and #audio elements play.
+ * Pick which encode of the clip the #video element plays. The soundtrack does not depend on
+ * this: #audio always plays the audio-only file named in index.html.
  *
  * The full file (index.html's <source> list: 4128x2208 AV1 at 90 fps) is meant for headsets,
  * which decode it in hardware. Desktop Chromium on Linux usually cannot hardware-decode it,
@@ -7,15 +8,20 @@
  * Desktop browsers therefore get a lighter encode of the same side-by-side frame instead:
  * 2064x1104 H.264 at 30 fps, same aspect per eye and the same audio track.
  *
+ * The desktop encode has a keyframe every 0.5 s (15 frames). The video follows the audio
+ * clock and is seeked back into place when it drifts (see setupAudioSync); a seek has to
+ * decode from the previous keyframe, so the first desktop encode's 2 s keyframe interval
+ * made every seek stall the picture for about a second.
+ *
  * Override for testing with the URL query `?video=full` or `?video=desktop`.
  */
 
-export const DESKTOP_VIDEO_SRC = 'assets/videos/getup_full.desktop.h264.mp4';
+export const DESKTOP_VIDEO_SRC = 'assets/videos/getup_full.desktop.h264.gop05.mp4';
 
 const HEADSET_UA = /OculusBrowser|Quest|Pico|Wolvic|VR/i;
 
 /**
- * @param {HTMLMediaElement[]} elements media elements that should all play the same file
+ * @param {HTMLMediaElement[]} elements video elements that should all play the same file
  * @returns {'full'|'desktop'} which encode was chosen
  */
 export default function selectVideoSource (elements) {

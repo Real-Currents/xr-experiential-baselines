@@ -17,12 +17,12 @@
 		<source src="assets/videos/getup_full.av1.webm" />
 	</video>
 
-	<!-- Hidden audio-only copy used for sound. An <audio> element is used rather than a
-	     second <video> so the browser decodes only the audio track and not a second copy
-	     of the (large) AV1 video, which would double decode load on Quest. Same source
-	     file as #video, so the timelines stay comparable. -->
+	<!-- Hidden soundtrack. The file must contain only audio: given a file with a video track,
+	     Chromium decodes that track for an <audio> element too (measured), which doubles the
+	     decode load. The m4a is a bit-exact copy of the audio track that every mp4 encode of
+	     this clip shares, so the timelines match whichever encode #video plays. -->
 	<audio id="audio" loop preload="auto" style="display: none">
-		<source src="assets/videos/getup_full.av1.mp4" />
+		<source src="assets/videos/getup_full.audio.m4a" type="audio/mp4" />
 		<source src="assets/videos/getup_full.av1.webm" />
 	</audio>
 

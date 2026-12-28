@@ -30,59 +30,67 @@ function makeEl (opts = {}) {
 }
 const makePair = (off, opts) => { const v = makeEl(opts), a = makeEl(opts); return { video: v, audio: a, sync: setupAudioSync(v, a, off) }; };
 
-// ---- 1. seek error must not permanently disable drift correction ----
+// Audio is the clock; the video follows at audio.currentTime - delay. The audio must never
+// be seeked or rate-changed by the sync.
+
+// ---- 1. a video seek error must not permanently disable drift correction ----
 {
     const { video, audio, sync } = makePair(0);
-    video.currentTime = 10;
-    let v = 12;
-    Object.defineProperty(audio, 'currentTime', { configurable: true, get () { return v; }, set (x) { throw new Error('InvalidStateError'); } });
-    sync.update();
-    Object.defineProperty(audio, 'currentTime', { configurable: true, writable: true, value: 0 });
     audio.currentTime = 12;
+    let v = 10;
+    Object.defineProperty(video, 'currentTime', { configurable: true, get () { return v; }, set (x) { throw new Error('InvalidStateError'); } });
     sync.update();
-    results.t1_recovery_after_seek_error = { audioTime: audio.currentTime, ok: Math.abs(audio.currentTime - 10) < 0.001 };
+    Object.defineProperty(video, 'currentTime', { configurable: true, writable: true, value: 10 });
+    sync.update();
+    results.t1_recovery_after_seek_error = { videoTime: video.currentTime, audioTime: audio.currentTime, ok: Math.abs(video.currentTime - 12) < 0.001 && audio.currentTime === 12 };
 }
 
-// ---- 2. video play resumes audio; pause holds it; playing resumes after a stall ----
+// ---- 2. transport: audio drives the video; a browser pause of the video pauses the audio ----
 {
     const { video, audio, sync } = makePair(0);
-    video.dispatch('play');
-    const a1 = !audio.paused;
+    video.paused = true; audio.paused = true;
+    audio.paused = false; audio.dispatch('play');
+    const a1 = !video.paused;                       // audio play starts the video
+    audio.paused = true; audio.dispatch('pause');
+    const a2 = video.paused;                        // audio pause freezes the video
+    video.dispatch('pause');                        // ...whose own pause event must not loop back
+    audio.paused = false; audio.dispatch('play');
+    const a3 = !video.paused;
+    audio.dispatch('waiting');
+    const a4 = video.paused && !audio.paused;       // audio stall freezes video, audio untouched
     video.dispatch('pause');
-    const a2 = audio.paused;
-    video.dispatch('play');
-    const a3 = !audio.paused;
-    video.dispatch('waiting');
-    const a4 = audio.paused;
-    video.dispatch('playing');
-    const a5 = !audio.paused;
-    results.t2_transport = { play: a1, pause: a2, replay: a3, waiting: a4, playing: a5, ok: a1 && a2 && a3 && a4 && a5 };
+    const a4b = !audio.paused;
+    audio.dispatch('playing');
+    const a5 = !video.paused;
+    video.paused = true; video.dispatch('pause');   // browser/headset pauses the video
+    const a6 = audio.paused;
+    video.dispatch('waiting'); video.dispatch('seeking'); video.dispatch('seeked'); video.dispatch('playing');
+    results.t2_transport = { play: a1, pause: a2, replay: a3, waiting: a4, ownPauseNoLoop: a4b, playing: a5, browserPause: a6, ok: a1 && a2 && a3 && a4 && a4b && a5 && a6 };
 }
 
-// ---- 3. offset both directions ----
+// ---- 3. delay both directions: video = audio - delay; audio untouched ----
 {
     const p = makePair(100); p.video.currentTime = 10; p.audio.currentTime = 10; p.sync.update();
-    const plus = p.audio.currentTime;
     const m = makePair(-100); m.video.currentTime = 10; m.audio.currentTime = 10; m.sync.update();
-    results.t3_offsets = { plus: +plus.toFixed(3), minus: +m.audio.currentTime.toFixed(3), ok: Math.abs(plus - 10.1) < 0.001 && Math.abs(m.audio.currentTime - 9.9) < 0.001 };
+    results.t3_offsets = { plus: +p.video.currentTime.toFixed(3), minus: +m.video.currentTime.toFixed(3), ok: Math.abs(p.video.currentTime - 9.9) < 0.001 && Math.abs(m.video.currentTime - 10.1) < 0.001 && p.audio.currentTime === 10 && m.audio.currentTime === 10 };
 }
 
 // ---- 4. loop wrap does not trigger a seek ----
 {
     const { video, audio, sync } = makePair(0);
-    video.duration = 20; video.currentTime = 19.98; audio.currentTime = 0.01;
+    audio.duration = 20; video.duration = 20; audio.currentTime = 0.01;
     let seeks = 0;
-    Object.defineProperty(audio, 'currentTime', { configurable: true, get () { return 0.01; }, set () { seeks++; } });
+    Object.defineProperty(video, 'currentTime', { configurable: true, get () { return 19.98; }, set () { seeks++; } });
     sync.update();
     results.t4_no_seek_across_loop = { seeks, ok: seeks === 0 };
 }
 
-// ---- 5. negative offset at the start clamps to 0, not the tail ----
+// ---- 5. start of playback: audio - delay < 0 holds the video's first frame ----
 {
-    const { video, audio, sync } = makePair(-100);
-    video.duration = 20; video.currentTime = 0.05; audio.currentTime = 5;
+    const { video, audio, sync } = makePair(750);
+    audio.duration = 20; video.duration = 20; audio.currentTime = 0.3; video.currentTime = 0.3;
     sync.update();
-    results.t5_clamp_to_zero = { audioTime: audio.currentTime, ok: Math.abs(audio.currentTime) < 0.001 };
+    results.t5_start_hold = { videoTime: video.currentTime, videoRate: video.playbackRate, audioRate: audio.playbackRate, ok: Math.abs(video.currentTime) < 0.001 && video.playbackRate === 0 && audio.playbackRate === 1 };
 }
 
 // ---- 6. lights do not stack on repeated setupScene ----

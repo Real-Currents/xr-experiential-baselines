@@ -200,7 +200,8 @@ setTimeout(function init () {
     // muted so it never produces sound of its own.
     const audioElement = document.getElementById( 'audio' );
     // Headsets play the full AV1 file; desktop browsers get a lighter encode (see selectVideoSource).
-    selectVideoSource([video, audioElement]);
+    // #audio is not passed: it always plays the audio-only file from index.html.
+    selectVideoSource([video]);
     audioSync = setupAudioSync(video, audioElement);
 
     // document.body.appendChild(video);
@@ -269,8 +270,8 @@ setTimeout(function init () {
             const xr = renderer.xr;
             const gl = renderer.getContext();
 
-            // Three.js r170+ automatically inherits and enforces layer masks from the 
-            // main camera to the XR cameras, and there's no way to override it after the 
+            // Three.js r170+ automatically inherits and enforces layer masks from the
+            // main camera to the XR cameras, and there's no way to override it after the
             // fact because it happens in the WebXRManager's internal update cycle.
             // Change the main camera's layers based on whether an immersive session is active
             if (!xr.isPresenting) {
@@ -283,11 +284,11 @@ setTimeout(function init () {
 
             // ... instead of trying to fix the XR cameras directly, which get overwritten (i.e., like so...)
             if (currentSession && xr.isPresenting) {
-    
+
                 const xrCamera = xr.getCamera(camera); // gets XR camera array
-    
+
                 if (xrCamera.cameras.length > 1) {
-    
+
                     /*!
                      * The mask property is a number where each bit represents whether that layer is enabled:
                      * camera.layers.mask = 1;  // Only layer 0 enabled (binary: 0001)
@@ -296,21 +297,21 @@ setTimeout(function init () {
                      * camera.layers.mask = 5;  // Layers 0 and 2 enabled (binary: 0101)
                      * camera.layers.mask = 7;  // Layers 0, 1, and 2 enabled (binary: 0111)
                      */
-    
+
                     // Left eye: only layer 1
                     xrCamera.cameras[0].layers.mask = 3;  // 0b0011 = layers 0 and 1
-    
+
                     // Right eye: only layer 2
                     xrCamera.cameras[1].layers.mask = 5;  // 0b0101 = layers 0 and 2
                 }
-    
+
                 // console.log("cameras:", [
                 //     ...xrCamera.cameras
                 // ]);
             }
-            // This is actually a pretty significant API change that wasn't well-documented in the migration guide. 
+            // This is actually a pretty significant API change that wasn't well-documented in the migration guide.
             // The old pattern (manually configuring XR camera layers) was replaced with an automatic inheritance system.
-            
+
 
             waiting_for_confirmation = checkControllerAction(controllers, data, currentSession, waiting_for_confirmation);
 
@@ -611,7 +612,16 @@ setTimeout(function init () {
         const time = clock.getElapsedTime();
 
         // Does xr object exist?
-        let nativeWebXRSupport = "xr" in navigator;
+        let nativeWebXRSupport = "xr" in navigator && typeof navigator.xr.isSessionSupported === "function";
+
+        if (nativeWebXRSupport) {
+            try {
+                nativeWebXRSupport = await navigator.xr.isSessionSupported('immersive-ar');
+            } catch (e) {
+                console.warn("[WebXR] isSessionSupported failed:", e);
+                nativeWebXRSupport = false;
+            }
+        }
 
         try {
 
