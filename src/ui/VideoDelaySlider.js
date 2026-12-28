@@ -2,6 +2,7 @@ import { GUI } from "three/addons/libs/lil-gui.module.min.js";
 import { HTMLMesh } from "three/addons/interactive/HTMLMesh.js";
 import * as THREE from "three";
 import { InteractiveGroup } from "three/addons/interactive/InteractiveGroup.js";
+import { VIDEO_DELAY_STEP_MS } from "../config/videoDelay.js";
 
 /**
  * "Video delay" slider, drawn in the scene so it works in WebGL and in XR.
@@ -29,7 +30,7 @@ export default function createVideoDelaySlider (audioSync, renderer, camera, eve
     const params = { videoDelayMs: audioSync.offsetMs };
 
     const gui = new GUI({ width: 320, title: "Audio / video sync" });
-    gui.add(params, "videoDelayMs", 0, 1500, 10)
+    gui.add(params, "videoDelayMs", 0, 1500, VIDEO_DELAY_STEP_MS)
         .name("Video delay (ms)")
         .onChange((value) => audioSync.setOffsetMs(value));
 

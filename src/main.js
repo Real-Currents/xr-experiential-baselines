@@ -16,6 +16,7 @@ import setupVideoLayerManager from "./setup/setupVideoLayerManager";
 import setupGridEnvironment from "./setup/setupGridEnvironment";
 import setupAudioSync from "./setup/setupAudioSync";
 import selectVideoSource from "./setup/selectVideoSource";
+import setupVideoBufferPipeline, { isBufferPipelineRequested } from "./pipeline/setupVideoBufferPipeline";
 import createSubtitlePanel from "./ui/SubtitlePanel";
 import createVideoDelaySlider from "./ui/VideoDelaySlider";
 import { checkControllerAction } from "./controllers";
@@ -201,8 +202,13 @@ setTimeout(function init () {
     const audioElement = document.getElementById( 'audio' );
     // Headsets play the full AV1 file; desktop browsers get a lighter encode (see selectVideoSource).
     // #audio is not passed: it always plays the audio-only file from index.html.
-    selectVideoSource([video]);
-    audioSync = setupAudioSync(video, audioElement);
+    // `?pipeline=buffer`: our own compressed-frame buffer drives the picture instead (set up
+    // below, once the video plane exists). Without it, nothing here changes.
+    const useBufferPipeline = isBufferPipelineRequested();
+    if (!useBufferPipeline) {
+        selectVideoSource([video]);
+        audioSync = setupAudioSync(video, audioElement);
+    }
 
     // document.body.appendChild(video);
     // video.loop = true;
@@ -213,13 +219,21 @@ setTimeout(function init () {
     // video.play();
 
     container.addEventListener( 'click', function () {
-        video.play();
+        if (!useBufferPipeline) video.play();
         audioSync.play();
     });
 
     // 6th arg `videoCenterY`: WebGL stereo mesh vertical offset (see 4efab14 "Vertically recenter video mesh layer").
     // XRQuadLayer Y uses VIDEO_QUAD_LAYER_Y_OFFSET_METERS in setupVideoLayerManager (separate from mesh).
     videoLayerManager = setupVideoLayerManager(video, 2064, 2208, 0.090579710);
+
+    if (useBufferPipeline) {
+        audioSync = setupVideoBufferPipeline({
+            video,
+            audioElement,
+            webGLVideoGroup: videoLayerManager.webGLVideo,
+        });
+    }
 
     container.append(loadManager.div);
 
@@ -574,7 +588,7 @@ setTimeout(function init () {
 
         }
 
-        video.play();
+        if (!useBufferPipeline) video.play();
         audioSync.play();
     }
 

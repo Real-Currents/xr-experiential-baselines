@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Video buffer: WebRTC loopback test</title>
+<style>
+  body { font: 14px/1.4 system-ui, sans-serif; margin: 16px; background: #111; color: #ddd; }
+  .row { display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-start; }
+  canvas { background: #000; width: 480px; height: 270px; }
+  figure { margin: 0; }
+  figcaption { color: #999; font-size: 12px; }
+  button, select { font: inherit; margin: 2px 4px 2px 0; }
+  label { margin-right: 12px; }
+  pre { background: #1b1b1b; padding: 8px; font-size: 12px; max-height: 60vh; overflow: auto; min-width: 420px; }
+  #delayValue { display: inline-block; width: 4em; }
+</style>
+</head>
+<body>
+<h3>Compressed-frame video buffer over WebRTC (loopback, dev only)</h3>
+<p>
+  Two RTCPeerConnections in this page. Sender: a generated 640x360 canvas (time, frame counter,
+  24-bit time code strip) and a tone with a beep each whole second, as two separate streams.
+  Receiver: RTCRtpScriptTransform hands encoded video to EncodedFrameBuffer; the audio plays
+  and is the clock. Query: <code>?codec=av1|vp8|vp9|h264</code>, <code>&amp;hw=prefer-hardware|no-preference|prefer-software</code>,
+  <code>&amp;delay=35</code>.
+</p>
+<div>
+  <button id="start">Start</button>
+  <label>Video delay <input id="delay" type="range" min="0" max="1500" step="5" value="35"> <span id="delayValue">35</span> ms</label>
+  <button id="loss" disabled>Drop 5 frames (simulate loss)</button>
+  <button id="reset" disabled>Reset decoder (start mid-stream)</button>
+  <button id="key" disabled>Request key frame</button>
+</div>
+<div class="row">
+  <figure><canvas id="sender" width="640" height="360"></canvas><figcaption>sender (source canvas)</figcaption></figure>
+  <figure><canvas id="receiver" width="640" height="360"></canvas><figcaption>receiver (our decoder, delayed)</figcaption></figure>
+  <pre id="stats">press Start</pre>
+</div>
+<audio id="rxAudio" autoplay></audio>
+<script type="module" src="./webrtc-loopback.js"></script>
+</body>
+</html>

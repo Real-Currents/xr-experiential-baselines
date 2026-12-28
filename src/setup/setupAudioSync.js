@@ -24,12 +24,14 @@
  * headset makes (pause / play) are mirrored between the two elements.
  */
 
+import { DEFAULT_VIDEO_DELAY_MS } from '../config/videoDelay.js';
+
 /**
  * Video delay in milliseconds: how far the picture trails the sound. Clamped to [-1500, 1500]
  * (the slider uses 0..1500). Set at runtime with setOffsetMs().
- * 750: on desktop Chromium the sound was heard ~750 ms behind the picture (tuned by ear).
+ * Default from src/config/videoDelay.js (shared with the buffer pipeline).
  */
-export const AUDIO_OFFSET_MS = 750;
+export const AUDIO_OFFSET_MS = DEFAULT_VIDEO_DELAY_MS;
 
 /** Maximum magnitude of the delay, in milliseconds. */
 export const AUDIO_OFFSET_LIMIT_MS = 1500;
