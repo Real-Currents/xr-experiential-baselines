@@ -32,6 +32,7 @@ import { GridTransform } from "./ecs/components/GridTransform";
 import { VideoLayerTransform } from "./ecs/components/VideoLayerTransform";
 import { GridMovementSystem } from "./ecs/systems/GridMovementSystem";
 import { VideoLayerMovementSystem } from "./ecs/systems/VideoLayerMovementSystem";
+import rotatingTorus from "./objects/rotatingTorus";
 
 let currentSession = null;
 let initXRLayers = true;
@@ -57,6 +58,17 @@ const VIDEO_OFFSET_LOG_INTERVAL_MS = 250;
 
 /** Timestamp of the last console report of the video layer position. */
 let lastVideoOffsetLogTime = 0;
+
+/** Same as lastVideoOffsetZ, for the scene grid's offset (GridTransform). */
+let lastGridOffsetZ = null;
+let lastGridOffsetLogTime = 0;
+
+/**
+ * Position readouts shown in the subtitle panel, one line each once that value has changed:
+ * the scene grid's line above the video layer's.
+ */
+let gridZLine = null;
+let videoZLine = null;
 
 setTimeout(function init () {
 
@@ -302,6 +314,24 @@ setTimeout(function init () {
 
         const updateScene = await setupScene(scene, camera, controllers, player, stationaryContent, videoLayerManager, audioSync);
 
+        // The world visualizes the music's arrangement (src/arrangement/). On by default;
+        // ?world=baseline (or any value other than "arrangement") skips loading it.
+        let arrangement = null;
+        const worldParam = new URLSearchParams(window.location.search).get('world');
+        if (worldParam === null || worldParam === 'arrangement') {
+            const { default: setupArrangementWorld } = await import('./arrangement/index.js');
+            arrangement = setupArrangementWorld({
+                scene,
+                parent: stationaryContent,
+                renderer,
+                audioElement,
+                videoLayerManager,
+                getQuadLayer: () => xrLayerQuadVideo,
+                quadSize: { w: 2064 * 0.00090579710, h: 2208 * 0.00090579710 },
+                torus: rotatingTorus,
+            });
+        }
+
         // Subtitle panel: head-locked with smooth-follow physics
         subtitlePanel = createSubtitlePanel("Welcome...");
         subtitlePanel.initSubtitleLayer(scene);
@@ -429,7 +459,8 @@ setTimeout(function init () {
                     const layerZ = baseZ + videoOffset.z;
                     const message = `Video layer Z: ${layerZ.toFixed(2)} (offset ${videoOffset.z >= 0 ? '+' : ''}${videoOffset.z.toFixed(2)})`;
 
-                    if (subtitlePanel) subtitlePanel.setText(message);
+                    videoZLine = message;
+                    if (subtitlePanel) subtitlePanel.setText([gridZLine, videoZLine].filter(Boolean).join("\n"));
 
                     // Throttle the console: the offset changes every frame while the stick is
                     // held, which would otherwise flood the log at frame rate.
@@ -441,8 +472,33 @@ setTimeout(function init () {
                 }
             }
 
+            // Same for the scene grid: its line goes above the video layer's.
+            if (gridOffset) {
+
+                if (lastGridOffsetZ === null) {
+
+                    lastGridOffsetZ = gridOffset.z;
+
+                } else if (Math.abs(gridOffset.z - lastGridOffsetZ) > VIDEO_OFFSET_REPORT_EPSILON) {
+
+                    lastGridOffsetZ = gridOffset.z;
+
+                    // The grid's authored position is the stationary origin, so its Z is the offset.
+                    gridZLine = `Scene Grid Z: ${gridOffset.z >= 0 ? '+' : ''}${gridOffset.z.toFixed(2)}`;
+                    if (subtitlePanel) subtitlePanel.setText([gridZLine, videoZLine].filter(Boolean).join("\n"));
+
+                    const now = performance.now();
+                    if (now - lastGridOffsetLogTime > VIDEO_OFFSET_LOG_INTERVAL_MS) {
+                        lastGridOffsetLogTime = now;
+                        console.log(gridZLine);
+                    }
+                }
+            }
+
             // Keep the hidden audio element in step with the video
             if (audioSync) audioSync.update();
+
+            if (arrangement) arrangement.update(delta);
 
             if (stationaryActive && xrLayerQuadVideo !== null && viewerMid) {
 

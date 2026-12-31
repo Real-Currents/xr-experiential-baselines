@@ -2,7 +2,7 @@
 // /dev/webrtc-loopback.html and not listed in vite.config.js build inputs.
 
 import EncodedFrameBuffer from '../src/pipeline/EncodedFrameBuffer.js';
-import { DEFAULT_VIDEO_DELAY_MS, VIDEO_DELAY_STEP_MS } from '../src/config/videoDelay.js';
+import { DEFAULT_VIDEO_DELAY_MS, VIDEO_DELAY_STEP_MS, VIDEO_DELAY_MIN_MS, VIDEO_DELAY_MAX_MS } from '../src/config/videoDelay.js';
 import { RtcAudioClock } from '../src/pipeline/AudioClock.js';
 import { LoopbackSenderTimeline } from '../src/pipeline/rtc/RtpTimeline.js';
 import RtcEncodedSource from '../src/pipeline/sources/RtcEncodedSource.js';
@@ -17,6 +17,9 @@ const absNow = () => performance.timeOrigin + performance.now();
 
 const $ = (id) => document.getElementById(id);
 const delayInput = $('delay');
+// a range input snaps to min + n * step: min/max on the grid keep the default a valid value
+delayInput.min = VIDEO_DELAY_MIN_MS;
+delayInput.max = VIDEO_DELAY_MAX_MS;
 delayInput.step = VIDEO_DELAY_STEP_MS;
 delayInput.value = INITIAL_DELAY;
 $('delayValue').textContent = INITIAL_DELAY;

@@ -20,7 +20,7 @@ export function isBufferPipelineRequested () {
  * from setupAudioSync (play, update, setOffsetMs, offsetMs), so they need no other changes.
  *
  * Query options (all optional):
- *   video=full|desktop                         which encode the file source reads (as today)
+ *   video=full|desktop|auto                    which encode the file source reads (default full)
  *   sink=texture|video                         texture: VideoFrameTexture on the WebGL plane
  *                                              (desktop default); video: generated track in
  *                                              #video for XRMediaBinding (headset default)

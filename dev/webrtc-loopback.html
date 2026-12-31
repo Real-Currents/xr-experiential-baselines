@@ -22,11 +22,11 @@
   24-bit time code strip) and a tone with a beep each whole second, as two separate streams.
   Receiver: RTCRtpScriptTransform hands encoded video to EncodedFrameBuffer; the audio plays
   and is the clock. Query: <code>?codec=av1|vp8|vp9|h264</code>, <code>&amp;hw=prefer-hardware|no-preference|prefer-software</code>,
-  <code>&amp;delay=35</code>.
+  <code>&amp;delay=333</code>.
 </p>
 <div>
   <button id="start">Start</button>
-  <label>Video delay <input id="delay" type="range" min="0" max="1500" step="5" value="35"> <span id="delayValue">35</span> ms</label>
+  <label>Video delay <input id="delay" type="range" min="3" max="1498" step="5" value="333"> <span id="delayValue">333</span> ms</label>
   <button id="loss" disabled>Drop 5 frames (simulate loss)</button>
   <button id="reset" disabled>Reset decoder (start mid-stream)</button>
   <button id="key" disabled>Request key frame</button>

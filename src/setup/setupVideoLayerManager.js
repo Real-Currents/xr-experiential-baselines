@@ -17,6 +17,24 @@ const XR_QUAD_VIDEO_REDUCER = 0.00090579710;
  */
 export const VIDEO_QUAD_Y_RECENTER_DELTA_METERS = (XR_QUAD_VIDEO_HEIGHT * XR_QUAD_VIDEO_REDUCER) / 2;
 
+/** Meters: bottom edge of the WebGL video plane before the raise below (default `videoCenterY`). */
+const WEBGL_VIDEO_BOTTOM_Y = -2.0;
+
+/**
+ * Meters: how far the video is raised, the WebGL plane and the XRQuadLayer together (they stay in
+ * sync). Puts the video's bottom edge on the arrangement world's hole-punch quad's bottom edge,
+ * which stays at the un-raised quad's bottom (Y offset - half quad height). Both sit at the same
+ * depth, so they also line up from the camera. = 1.0 m.
+ */
+export const VIDEO_PLANE_RAISE_METERS =
+    (VIDEO_QUAD_LAYER_Y_OFFSET_METERS - VIDEO_QUAD_Y_RECENTER_DELTA_METERS) - WEBGL_VIDEO_BOTTOM_Y;
+
+/**
+ * Meters: moves the video (WebGL plane and XRQuadLayer) AND the hole-punch quad together, so
+ * their bottom edges stay aligned. The hole-punch quad follows via videoQuadLayerBasePosition.
+ */
+export const VIDEO_AND_HOLE_Y_SHIFT_METERS = -0.5;
+
 // These definition make it possible to try different versions THREE in the package deps
 const PlaneGeometry = ("PlaneBufferGeometry" in THREE) ?
     THREE.PlaneBufferGeometry : THREE.PlaneGeometry;
@@ -30,7 +48,7 @@ export default function setupVideoLayerManager (
     videoHeight = 2208,
     videoReducer = 0.090579710,
     videoCenterX = 0.0,
-    videoCenterY = -2.0,
+    videoCenterY = WEBGL_VIDEO_BOTTOM_Y,
     videoDepthZ = -7.5,
     meshWidth = 5
 ) {
@@ -118,7 +136,7 @@ export default function setupVideoLayerManager (
             const geometry1 = new PlaneGeometry(meshWidth, meshHeight, 1, 1);
             // invert the geometry on the x-axis so that all of the faces point inward
             // geometry1.scale( - 1, 1, 1 );
-            geometry1.translate(videoCenterX + videoReducer, videoCenterY + meshHeight / 2, videoDepthZ);
+            geometry1.translate(videoCenterX + videoReducer, videoCenterY + VIDEO_PLANE_RAISE_METERS + VIDEO_AND_HOLE_Y_SHIFT_METERS + meshHeight / 2, videoDepthZ);
 
             const uvs1 = geometry1.attributes.uv.array;
 
@@ -140,7 +158,7 @@ export default function setupVideoLayerManager (
             // const geometry2 = new SphereGeometry( 500, 60, 40 );
             const geometry2 = new PlaneGeometry(meshWidth, meshHeight, 1, 1);
             // geometry2.scale( - 1, 1, 1 );
-            geometry2.translate(videoCenterX - videoReducer, videoCenterY + meshHeight / 2, videoDepthZ)
+            geometry2.translate(videoCenterX - videoReducer, videoCenterY + VIDEO_PLANE_RAISE_METERS + VIDEO_AND_HOLE_Y_SHIFT_METERS + meshHeight / 2, videoDepthZ)
 
             const uvs2 = geometry2.attributes.uv.array;
 
@@ -177,7 +195,7 @@ export default function setupVideoLayerManager (
             const videoHeight = XR_QUAD_VIDEO_HEIGHT;
             const videoReducer = XR_QUAD_VIDEO_REDUCER;
 
-            const quadY = VIDEO_QUAD_LAYER_Y_OFFSET_METERS;
+            const quadY = VIDEO_QUAD_LAYER_Y_OFFSET_METERS + VIDEO_PLANE_RAISE_METERS + VIDEO_AND_HOLE_Y_SHIFT_METERS;
             videoQuadLayerBasePosition = { x: 0, y: quadY, z: videoDepthZ };
 
             // Create background EQR video layer.

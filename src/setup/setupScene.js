@@ -153,6 +153,11 @@ export default async function setupScene (
 
     // Place objects
     rotatingTorus.position.copy(new THREE.Vector3(0.0, 0.5, -5.0));
+    // 2x the geometry (ring 13 m, tube 6 m; John, 2026-12-31). The viewer sits 5 m from the
+    // centre, so the nearest surface is 13 - 5 - 6 = 2 m away at any rotation (at 1x the viewer
+    // was inside the tube at times), and every torus point is >= 7 m from the centre while the
+    // VideoPlane lies within 5 m of it: the torus can no longer cover the video.
+    rotatingTorus.scale.setScalar(2);
     rotatingTorus.name = "spawned-torus-" + Date.now();
     stationaryContent.add(rotatingTorus);
 

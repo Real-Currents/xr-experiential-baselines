@@ -2,7 +2,7 @@ import { GUI } from "three/addons/libs/lil-gui.module.min.js";
 import { HTMLMesh } from "three/addons/interactive/HTMLMesh.js";
 import * as THREE from "three";
 import { InteractiveGroup } from "three/addons/interactive/InteractiveGroup.js";
-import { VIDEO_DELAY_STEP_MS } from "../config/videoDelay.js";
+import { VIDEO_DELAY_STEP_MS, VIDEO_DELAY_MIN_MS, VIDEO_DELAY_MAX_MS, snapVideoDelayMs } from "../config/videoDelay.js";
 
 /**
  * "Video delay" slider, drawn in the scene so it works in WebGL and in XR.
@@ -14,7 +14,7 @@ import { VIDEO_DELAY_STEP_MS } from "../config/videoDelay.js";
  * listenToPointerEvents() stops propagation of EVERY canvas pointer/mouse event, hit or not,
  * which broke click-to-play and OrbitControls for the whole page.
  *
- * Range 0-1500 ms: how far the picture lags behind the sound. Delaying the video by N ms and
+ * Range ~0-1500 ms (VIDEO_DELAY_MIN_MS..MAX_MS, on the step grid): how far the picture lags behind the sound. Delaying the video by N ms and
  * advancing the audio by N ms look and sound the same, and the audio is the cheaper one to
  * move (video seeks are slow), so the value is applied as audioSync's offset.
  *
@@ -30,9 +30,12 @@ export default function createVideoDelaySlider (audioSync, renderer, camera, eve
     const params = { videoDelayMs: audioSync.offsetMs };
 
     const gui = new GUI({ width: 320, title: "Audio / video sync" });
-    gui.add(params, "videoDelayMs", 0, 1500, VIDEO_DELAY_STEP_MS)
+    const delayCtrl = gui.add(params, "videoDelayMs", VIDEO_DELAY_MIN_MS, VIDEO_DELAY_MAX_MS, VIDEO_DELAY_STEP_MS)
         .name("Video delay (ms)")
         .onChange((value) => audioSync.setOffsetMs(value));
+    // lil-gui snaps to multiples of the step from 0; snap on the offset grid instead
+    // (min + n * step, see config/videoDelay.js), so the default (333) is a valid position.
+    delayCtrl._snap = snapVideoDelayMs;
 
     // The DOM copy stays laid out (HTMLMesh measures it) but is never seen; the HTMLMesh
     // texture is what the user sees and interacts with.

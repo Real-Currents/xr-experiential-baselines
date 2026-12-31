@@ -13,7 +13,9 @@
  * decode from the previous keyframe, so the first desktop encode's 2 s keyframe interval
  * made every seek stall the picture for about a second.
  *
- * Override for testing with the URL query `?video=full` or `?video=desktop`.
+ * Default: 'full' on every device (John's choice, 2026-12-31). Ask for the lighter encode with
+ * the URL query `?video=desktop`; `?video=auto` restores the old choice by user agent
+ * (headsets full, desktop browsers desktop).
  */
 
 import { assetUrl } from '../config/assetBase.js';
@@ -28,9 +30,9 @@ const HEADSET_UA = /OculusBrowser|Quest|Pico|Wolvic|VR/i;
  */
 export default function selectVideoSource (elements) {
     const override = new URLSearchParams(window.location.search).get('video');
-    const choice = (override === 'full' || override === 'desktop')
-        ? override
-        : (HEADSET_UA.test(navigator.userAgent) ? 'full' : 'desktop');
+    const choice = (override === 'desktop')
+        ? 'desktop'
+        : (override === 'auto' && !HEADSET_UA.test(navigator.userAgent) ? 'desktop' : 'full');
 
     if (choice === 'desktop') {
         for (const el of elements) {
