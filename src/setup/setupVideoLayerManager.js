@@ -113,7 +113,10 @@ export default function setupVideoLayerManager (
     let initialized = false;
 
     /** World-space offset W for the video XRQuadLayer (same values as initial XRRigidTransform position). */
-    let videoQuadLayerBasePosition = { x: 0, y: 0, z: videoDepthZ };
+    // Known before any quad layer exists, so the hole-punch quad can be placed without one
+    // (live input mode creates no quad layer).
+    const quadBaseY = VIDEO_QUAD_LAYER_Y_OFFSET_METERS + VIDEO_PLANE_RAISE_METERS + VIDEO_AND_HOLE_Y_SHIFT_METERS;
+    let videoQuadLayerBasePosition = { x: 0, y: quadBaseY, z: videoDepthZ };
 
     function initVideoLayer (withWebXRLayer = false, renderer = null, scene = null, session = null, refSpace = null, webGLParent = null) {
 
@@ -195,7 +198,7 @@ export default function setupVideoLayerManager (
             const videoHeight = XR_QUAD_VIDEO_HEIGHT;
             const videoReducer = XR_QUAD_VIDEO_REDUCER;
 
-            const quadY = VIDEO_QUAD_LAYER_Y_OFFSET_METERS + VIDEO_PLANE_RAISE_METERS + VIDEO_AND_HOLE_Y_SHIFT_METERS;
+            const quadY = quadBaseY;
             videoQuadLayerBasePosition = { x: 0, y: quadY, z: videoDepthZ };
 
             // Create background EQR video layer.

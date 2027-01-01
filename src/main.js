@@ -19,6 +19,9 @@ import selectVideoSource from "./setup/selectVideoSource";
 import setupVideoBufferPipeline, { isBufferPipelineRequested } from "./pipeline/setupVideoBufferPipeline";
 import createSubtitlePanel from "./ui/SubtitlePanel";
 import createVideoDelaySlider from "./ui/VideoDelaySlider";
+import createSourceModeSelector from "./ui/SourceModeSelector";
+import XRGuiPointer from "./ui/XRGuiPointer";
+import { isLiveMode, onSourceModeChange } from "./config/sourceMode";
 import { rayHitsVideoPlane, togglePlayback } from "./ui/videoPlaneToggle";
 import { checkControllerAction } from "./controllers";
 import {
@@ -75,6 +78,8 @@ setTimeout(function init () {
     console.log("Initiate WebXR Layers scene (passthrough-first: immersive-ar + optional layers).");
 
     let camera, controls, renderer, player, video, videoLayerManager, subtitlePanel, audioSync;
+    /** Set once the arrangement world is loaded; startLive() turns the microphone on. */
+    let arrangementApi = null;
 
     const body = document.body;
 
@@ -267,6 +272,9 @@ setTimeout(function init () {
         pointerDownAt = null;
         if (down && Math.hypot(event.clientX - down.x, event.clientY - down.y) > CLICK_MAX_TRAVEL_PX) return;
 
+        // Live input: no recording to start or pause.
+        if (isLiveMode()) return;
+
         if (clickHitsVideoPlane(event)) togglePlayback(audioSync, startPlayback);
         else startPlayback();
     });
@@ -320,7 +328,7 @@ setTimeout(function init () {
         const worldParam = new URLSearchParams(window.location.search).get('world');
         if (worldParam === null || worldParam === 'arrangement') {
             const { default: setupArrangementWorld } = await import('./arrangement/index.js');
-            arrangement = setupArrangementWorld({
+            arrangement = arrangementApi = setupArrangementWorld({
                 scene,
                 parent: stationaryContent,
                 renderer,
@@ -336,9 +344,47 @@ setTimeout(function init () {
         subtitlePanel = createSubtitlePanel("Welcome...");
         subtitlePanel.initSubtitleLayer(scene);
 
-        // "Video delay" slider (0-1500 ms) inside the Welcome panel, below the text.
+        // Sound source selector ("Live input" / "Playback recording") below the text, then the
+        // "Video delay" slider (0-1500 ms).
+        const sourceSelector = createSourceModeSelector(renderer, camera, container);
+        subtitlePanel.addWidget(sourceSelector.group, sourceSelector.width, sourceSelector.height);
         const videoDelaySlider = createVideoDelaySlider(audioSync, renderer, camera, container);
         subtitlePanel.addWidget(videoDelaySlider.group, videoDelaySlider.width, videoDelaySlider.height);
+
+        // XR controllers point at and operate the panel's widgets (ray + cursor + trigger).
+        const guiPointer = new XRGuiPointer(renderer, scene);
+        guiPointer.add(sourceSelector.mesh);
+        guiPointer.add(videoDelaySlider.mesh);
+        // ?debug=1: read-only handle for testing the pointer (e.g. aiming an emulated controller)
+        if (new URLSearchParams(window.location.search).get('debug') === '1') {
+            window.__xrGui = { pointer: guiPointer, selector: sourceSelector.mesh, slider: videoDelaySlider.mesh };
+        }
+
+        /**
+         * Apply the sound source mode. Live: every video plane hidden (WebGL plane and XR quad
+         * layer; the hole-punch quad stays), the recording paused, the microphone on once in XR.
+         * Playback: video shown as before; in XR the quad layer is (re)created by the render
+         * loop and the recording starts.
+         */
+        function applySourceMode () {
+            const live = isLiveMode();
+            if (videoLayerManager.webGLVideo) videoLayerManager.webGLVideo.visible = !live;
+            if (live) {
+                if (audioSync && !audioSync.paused) audioSync.pause();
+                if (!useBufferPipeline && !video.paused) video.pause();
+                if (currentSession && xrLayerQuadVideo) {
+                    const layers = (currentSession.renderState.layers || []).filter(l => l !== xrLayerQuadVideo);
+                    currentSession.updateRenderState({ layers });
+                    xrLayerQuadVideo = null;
+                    delete currentSession.hasMediaLayer;
+                }
+                if (currentSession && arrangementApi) arrangementApi.startLive();
+            } else if (currentSession) {
+                startPlayback();
+            }
+        }
+        applySourceMode();
+        onSourceModeChange(applySourceMode);
 
 
         renderer.setAnimationLoop(function render (t, frame ) {
@@ -414,7 +460,7 @@ setTimeout(function init () {
                             position.clone(),
                             new THREE.Vector3(0, 0, -1).applyQuaternion(quaternion)
                         );
-                        if (rayHitsVideoPlane(ray, {
+                        if (!isLiveMode() && !guiPointer.isPointingAtGui() && rayHitsVideoPlane(ray, {
                             webGLVideo: videoLayerManager.webGLVideo,
                             quadLayer: xrLayerQuadVideo,
                         })) {
@@ -519,6 +565,7 @@ setTimeout(function init () {
                 currentSession !== null
                 && currentSession.renderState.layers !== undefined
                 && currentSession.hasMediaLayer === undefined
+                && !isLiveMode()
                 && initXRLayers && (
                     typeof XRWebGLBinding !== 'undefined'
                     && 'createProjectionLayer' in XRWebGLBinding.prototype
@@ -539,8 +586,10 @@ setTimeout(function init () {
 
                      videoLayerManager.videoLayerInitialized = true;
 
-                     const existing = currentSession.renderState.layers;
-                     const baseProjection = existing && existing.length > 0 ? existing[0] : null;
+                     // The projection layer: every layer that is not a quad layer (after a switch
+                     // back from live input, layers[0] is no longer guaranteed to be it).
+                     const existing = currentSession.renderState.layers || [];
+                     const baseProjection = existing.find(l => !(typeof XRQuadLayer !== 'undefined' && l instanceof XRQuadLayer)) || null;
 
                      currentSession.updateRenderState({
                         layers: baseProjection ? [
@@ -581,6 +630,8 @@ setTimeout(function init () {
                 ? xr.getCamera(camera)
                 : camera;
             subtitlePanel.update(activeCamera);
+
+            guiPointer.update();
 
             renderer.render(scene, camera);
 
@@ -697,6 +748,11 @@ setTimeout(function init () {
 
         }
 
+        // Live input: the microphone was started by the Enter XR click; nothing to play.
+        if (isLiveMode()) {
+            if (arrangementApi) arrangementApi.startLive();
+            return;
+        }
         if (!useBufferPipeline) video.play();
         audioSync.play();
     }
@@ -730,6 +786,10 @@ setTimeout(function init () {
     xr_button.addEventListener('click', async () => {
 
         console.log("XR Button clicked");
+
+        // Live input: ask for the microphone right away, inside the click (user gesture), so the
+        // AudioContext may run and the permission prompt is not delayed past the session start.
+        if (isLiveMode() && arrangementApi) arrangementApi.startLive();
 
         const delta = clock.getDelta();
         const time = clock.getElapsedTime();

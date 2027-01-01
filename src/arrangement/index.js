@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { HTMLMesh } from 'three/addons/interactive/HTMLMesh';
 import AudioFeatures from './AudioFeatures.js';
-import { FileCueTrack } from './CueSource.js';
+import { FileCueTrack, DataChannelCueSource } from './CueSource.js';
+import { startMicrophone, LiveAudioClock, LiveCueGenerator } from './LiveSource.js';
+import { isLiveMode, onSourceModeChange } from '../config/sourceMode.js';
 import ArrangementWorld from './World.js';
 import { createArrangementTorus } from './torusMaterial.js';
 import { ElementAudioClock } from '../pipeline/AudioClock.js';
@@ -14,9 +16,13 @@ import cueTrack from './cues/getup_full.cues.json';
  *   ?world=baseline                    off: the baseline world, untouched (any other value too)
  *   &debug=1                           plus a readout: section/place, next cue + countdown, band levels
  *
- * Sound is the clock: the cue track and the live analysis both follow #audio (ElementAudioClock,
- * read-only). For WebRTC later: AudioFeatures.fromMediaStream(track stream), RtcAudioClock, and a
- * DataChannelCueSource instead of FileCueTrack; the world itself does not change.
+ * Two sound sources, chosen with the panel's radio selector (config/sourceMode.js):
+ *   live      the microphone (startLive(), called on Enter XR); LiveCueGenerator writes the
+ *             arrangement as it happens into a DataChannelCueSource; clock = the AudioContext.
+ *   playback  the recording: the cue track and the analysis follow #audio (ElementAudioClock,
+ *             read-only).
+ * Sound is the clock in both. For WebRTC later: AudioFeatures.fromMediaStream(track stream),
+ * RtcAudioClock, and a DataChannelCueSource fed by the sender; the world itself does not change.
  */
 export function isArrangementRequested () {
     const q = new URLSearchParams(window.location.search);
@@ -27,11 +33,43 @@ export default function setupArrangementWorld ({ scene, parent, renderer, audioE
     const q = new URLSearchParams(window.location.search);
     const debug = q.get('debug') === '1';
 
+    // recording
     const features = new AudioFeatures();
     const cues = new FileCueTrack(cueTrack);
     const clock = new ElementAudioClock(audioElement);
+    // live microphone
+    const liveFeatures = new AudioFeatures();
+    const liveCues = new DataChannelCueSource();
+    const liveClock = new LiveAudioClock(liveFeatures);
+    const liveGen = new LiveCueGenerator(liveCues);
+    let liveState = 'off'; // 'off' | 'starting' | 'on' | 'error: ...'
 
-    const world = new ArrangementWorld({ scene, parent, features, cues, videoLayerManager, getQuadLayer, quadSize });
+    const source = () => isLiveMode()
+        ? { features: liveFeatures, cues: liveCues }
+        : { features, cues };
+    const initial = source();
+    const world = new ArrangementWorld({
+        scene, parent, features: initial.features, cues: initial.cues,
+        videoLayerManager, getQuadLayer, quadSize, isLive: isLiveMode,
+    });
+    onSourceModeChange(() => { const s = source(); world.setSource(s.features, s.cues); });
+
+    /** Start the microphone (once). Call from a user gesture (Enter XR) so Web Audio may run. */
+    function startLive () {
+        liveFeatures._ensureContext();
+        liveFeatures.resume();
+        if (liveState === 'starting' || liveState === 'on') return;
+        liveState = 'starting';
+        startMicrophone().then((stream) => {
+            liveFeatures.fromMediaStream(stream);
+            liveFeatures.resume();
+            liveState = 'on';
+            console.log('[arrangement] live input: microphone on');
+        }).catch((e) => {
+            liveState = 'error: ' + (e && e.message || e);
+            console.warn('[arrangement] live input unavailable:', e);
+        });
+    }
     if (torus) {
         const { material, geometry } = createArrangementTorus();
         world.attachTorus(torus, material, geometry);
@@ -40,7 +78,7 @@ export default function setupArrangementWorld ({ scene, parent, renderer, audioE
     // Web Audio may only start from a user gesture; the analysis taps the stream once playing.
     const start = () => { features.fromMediaElement(audioElement); features.resume(); };
     audioElement.addEventListener('playing', start);
-    window.addEventListener('pointerdown', () => features.resume(), { capture: true });
+    window.addEventListener('pointerdown', () => { features.resume(); liveFeatures.resume(); }, { capture: true });
     if (!audioElement.paused) start();
 
     // ---- debug readout
@@ -64,29 +102,36 @@ export default function setupArrangementWorld ({ scene, parent, renderer, audioE
     const gridVisible = () => gridMeshes.length === 0 || gridMeshes[0].visible;
 
     function update (dt) {
-        const running = !audioElement.paused;
-        world.update(dt, clock.nowMs(), running);
+        if (isLiveMode()) {
+            const ms = liveClock.nowMs();
+            if (ms !== null) liveGen.update(ms / 1000, liveFeatures, dt);
+            world.update(dt, ms, ms !== null);
+        } else {
+            world.update(dt, clock.nowMs(), !audioElement.paused);
+        }
         if (dbg) {
             const show = gridVisible();
             if (dbgMesh.visible !== show) { dbgMesh.visible = show; dbg.style.visibility = show ? '' : 'hidden'; }
         }
         if (dbg && (dbgTimer += dt) > 0.25) {
             dbgTimer = 0;
-            const n = cues.now, nx = cues.next(), nd = cues.next('drop'), L = features.level;
+            const c = world.cues, fs = world.features;
+            const n = c.now, nx = c.next(), nd = c.next('drop'), L = fs.level;
             dbg.textContent =
-                `t ${mmss(n.t)} (${n.t.toFixed(1)}s)  beat ${(cues.beatPhase() * 4 | 0) + 1}\n` +
+                `source  ${isLiveMode() ? `live (${liveState})` : 'playback'}\n` +
+                `t ${mmss(n.t)} (${n.t.toFixed(1)}s)  beat ${(c.beatPhase() * 4 | 0) + 1}  ${c.tempo.toFixed(0)} bpm\n` +
                 `section ${n.kind.padEnd(9)} ${(n.progress * 100 | 0)}%\n` +
                 `place   ${n.place.padEnd(9)} owner ${world.owner}\n` +
                 `next    ${nx ? `${nx.type} ${nx.place || ''} in ${nx.in.toFixed(1)}s` : '-'}\n` +
                 `drop    ${nd ? `${nd.place} in ${nd.in.toFixed(1)}s` : '-'}\n` +
                 `sub  ${bar(L.sub)}  bass ${bar(L.bass)}\n` +
                 `mid  ${bar(L.mid)}  high ${bar(L.high)}\n` +
-                `kick ${bar(features.kick)}  drum ${bar(features.drum)}\n` +
-                `onsets ${features.onsetCount}  audio ${features.mode || '-'} ${features.ctx ? features.ctx.state : ''}`;
+                `kick ${bar(fs.kick)}  drum ${bar(fs.drum)}\n` +
+                `onsets ${fs.onsetCount}  audio ${fs.mode || '-'} ${fs.ctx ? fs.ctx.state : ''}`;
             if (dbgMesh && dbgMesh.visible) dbgMesh.material.map.update();
         }
     }
 
-    window.__arrangement = Object.freeze({ stats: () => world.stats() });
-    return { update, world, features, cues };
+    window.__arrangement = Object.freeze({ stats: () => ({ ...world.stats(), source: isLiveMode() ? 'live' : 'playback', live: liveState }) });
+    return { update, world, features, cues, startLive };
 }

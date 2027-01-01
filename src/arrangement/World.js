@@ -1,5 +1,10 @@
 import * as THREE from 'three';
 import { VIDEO_PLANE_RAISE_METERS } from '../setup/setupVideoLayerManager.js';
+
+/** Size of the hole-punch quad and of the bar ring framing it, relative to the video quad (centres unchanged). */
+const HOLE_SCALE = 1.5;
+/** Meters the hole-punch quad and its bar ring sit above their original place (the video planes do not move). */
+const HOLE_LIFT = 0.5;
 import { PLACES, makePlace, mixPlace, hybridPlace } from './places.js';
 
 /**
@@ -181,7 +186,23 @@ export default class ArrangementWorld {
         this._buildLightAndFog();
         this._prepareVideoAndGrid();
 
-        this.cues.onCue((cue) => this._onCue(cue));
+        this._offCue = this.cues.onCue((cue) => this._onCue(cue));
+    }
+
+    /**
+     * Switch the sound source (live microphone <-> recording): its analysis and its cues.
+     * The new cue source's next update is a clock jump for it, so the state is rebuilt from its
+     * own cue map (resync), never carried over from the other source.
+     */
+    setSource (features, cues) {
+        if (features === this.features && cues === this.cues) return;
+        if (this._offCue) this._offCue();
+        this.features = features;
+        this.cues = cues;
+        cues._lastT = null;
+        this._offCue = cues.onCue((cue) => this._onCue(cue));
+        this.owner = 'void'; this.dropAt = -1e9; this.lastSectionIdx = -1; this.pulseSub = -1;
+        this.lastOnsetSeen = features.onsetCount; this.lastKickSeen = features.kickCount;
     }
 
     // ------------------------------------------------------------ build
@@ -427,12 +448,17 @@ export default class ArrangementWorld {
             this._v.set(p.x, p.y, p.z);
             this.parent.worldToLocal(this._v);
             r.cx = this._v.x; r.cy = this._v.y; r.z = this._v.z; r.w = this.o.quadSize.w; r.h = this.o.quadSize.h;
-            r.quad = true;
+            r.quad = true; r.hole = false;
+        } else if (this.o.isLive && this.o.isLive()) {
+            // live input: no video at all; everything frames the hole-punch quad instead
+            const b = this.o.videoLayerManager.videoQuadLayerBasePosition;
+            r.cx = b.x; r.cy = b.y - VIDEO_PLANE_RAISE_METERS + HOLE_LIFT; r.z = b.z; r.w = this.o.quadSize.w; r.h = this.o.quadSize.h;
+            r.quad = false; r.hole = true;
         } else if (this._meshRect) {
             const g = this.o.videoLayerManager.webGLVideo;
             const mr = this._meshRect;
             r.cx = mr.cx + g.position.x; r.cy = mr.cy + g.position.y; r.z = mr.z + g.position.z; r.w = mr.w; r.h = mr.h;
-            r.quad = false;
+            r.quad = false; r.hole = false;
         }
         return r;
     }
@@ -509,7 +535,7 @@ export default class ArrangementWorld {
         this._updateWave(P, f, rect);
         // ---------- video cubes
         for (const c of this.cubes) {
-            const show = P.cube > 0.02 && !rect.quad;
+            const show = P.cube > 0.02 && !rect.quad && !rect.hole; // they show the video texture
             c.visible = show;
             if (!show) continue;
             c.material.opacity = P.cube;
@@ -535,14 +561,14 @@ export default class ArrangementWorld {
             this.shockU.uColor.value.setRGB(P.accent2[0], P.accent2[1], P.accent2[2]);
         } else this.shock.visible = false;
         // ---------- hole punch for the XR quad layer
-        this.hole.visible = !!rect.quad;
+        this.hole.visible = !!(rect.quad || rect.hole);
         // Part of the grid: fixed in the parent's (stationary grid's) frame at the quad layer's
         // authored position, so it moves with the rest of the scene (grid offset), not with the
         // video's own offset. The video is raised by VIDEO_PLANE_RAISE_METERS; the hole is not.
-        if (rect.quad) {
+        if (rect.quad || rect.hole) {
             const b = this.o.videoLayerManager.videoQuadLayerBasePosition;
-            this.hole.position.set(b.x, b.y - VIDEO_PLANE_RAISE_METERS, b.z);
-            this.hole.scale.set(rect.w, rect.h, 1);
+            this.hole.position.set(b.x, b.y - VIDEO_PLANE_RAISE_METERS + HOLE_LIFT, b.z);
+            this.hole.scale.set(rect.w * HOLE_SCALE, rect.h * HOLE_SCALE, 1);
         }
         // ---------- light and fog
         this.light.color.setRGB(P.accent[0], P.accent[1], P.accent[2]);
@@ -566,11 +592,13 @@ export default class ArrangementWorld {
         const n = spec.length;
         // Centred on the hole-punch quad when it is shown (XR quad layer); it sits 1.0 m below
         // the raised video. Otherwise on the video rectangle as before.
-        let cx = rect.cx, cy = rect.cy, cz = rect.z;
+        let cx = rect.cx, cy = rect.cy, cz = rect.z, k = 1;
         if (rect.quad) {
             const b = this.o.videoLayerManager.videoQuadLayerBasePosition;
-            cx = b.x; cy = b.y - VIDEO_PLANE_RAISE_METERS; cz = b.z;
+            cx = b.x; cy = b.y - VIDEO_PLANE_RAISE_METERS + HOLE_LIFT; cz = b.z;
         }
+        // Framing the hole-punch quad (XR quad layer or live input): scaled with it.
+        if (rect.quad || rect.hole) k = HOLE_SCALE;
         for (let i = 0; i < N; i++) {
             // mirrored like the tutorial's circular bars: low frequencies at the top and bottom
             const fi = i < N / 2 ? i / (N / 2) : 1 - (i - N / 2) / (N / 2);
@@ -580,9 +608,9 @@ export default class ArrangementWorld {
             this.ringLevels[i] = lv > cur ? cur + (lv - cur) * 0.7 : cur * Math.exp(-dt * 5);
             const a = (i / N) * TAU;
             const len = 0.08 + this.ringLevels[i] * (0.6 + 1.6 * P.ring) * (1 + 0.5 * f.kick);
-            v.set(cx + Math.sin(a) * R * (rect.w / Math.hypot(rect.w, rect.h)) * 1.25, cy + Math.cos(a) * R * (rect.h / Math.hypot(rect.w, rect.h)) * 1.25, cz - 0.25);
+            v.set(cx + Math.sin(a) * R * k * (rect.w / Math.hypot(rect.w, rect.h)) * 1.25, cy + Math.cos(a) * R * k * (rect.h / Math.hypot(rect.w, rect.h)) * 1.25, cz - 0.25);
             q.setFromAxisAngle(this._v2.set(0, 0, 1), -a);
-            s.set(0.07, len, 0.07);
+            s.set(0.07 * k, len * k, 0.07 * k);
             m.compose(v, q, s);
             this.ring.setMatrixAt(i, m);
         }

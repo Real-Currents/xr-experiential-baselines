@@ -1,18 +1,16 @@
 import { GUI } from "three/addons/libs/lil-gui.module.min.js";
 import { HTMLMesh } from "three/addons/interactive/HTMLMesh.js";
 import * as THREE from "three";
-import { InteractiveGroup } from "three/addons/interactive/InteractiveGroup.js";
 import { VIDEO_DELAY_STEP_MS, VIDEO_DELAY_MIN_MS, VIDEO_DELAY_MAX_MS, snapVideoDelayMs } from "../config/videoDelay.js";
 
 /**
  * "Video delay" slider, drawn in the scene so it works in WebGL and in XR.
  *
  * Same technique as three.js's webxr_vr_layers example (see webxr-layers-start/public/
- * webxr_vr_layers.v3d.html): a lil-gui panel is rasterized into an HTMLMesh, and an
- * InteractiveGroup forwards XR-controller hits to the hidden DOM controls. Mouse hits are
- * forwarded by our own listener (see forwardMouseEvents) because InteractiveGroup's
- * listenToPointerEvents() stops propagation of EVERY canvas pointer/mouse event, hit or not,
- * which broke click-to-play and OrbitControls for the whole page.
+ * webxr_vr_layers.v3d.html): a lil-gui panel is rasterized into an HTMLMesh. Mouse hits are
+ * forwarded by our own listener (see forwardMouseEvents); XR controller rays by XRGuiPointer.
+ * (three's InteractiveGroup is not used: its listenToPointerEvents() stops propagation of
+ * EVERY canvas pointer/mouse event, hit or not, which broke click-to-play and OrbitControls.)
  *
  * Range ~0-1500 ms (VIDEO_DELAY_MIN_MS..MAX_MS, on the step grid): how far the picture lags behind the sound. Delaying the video by N ms and
  * advancing the audio by N ms look and sound the same, and the audio is the cheaper one to
@@ -23,7 +21,7 @@ import { VIDEO_DELAY_STEP_MS, VIDEO_DELAY_MIN_MS, VIDEO_DELAY_MAX_MS, snapVideoD
  * @param {THREE.Camera} camera
  * @param {HTMLElement} eventElement - element that receives the page's mouse input (the
  *   canvas container, where click-to-play and OrbitControls listen)
- * @returns {{ group: InteractiveGroup, mesh: HTMLMesh, gui: GUI, width: number, height: number }}
+ * @returns {{ group: THREE.Group, mesh: HTMLMesh, gui: GUI, width: number, height: number }}
  */
 export default function createVideoDelaySlider (audioSync, renderer, camera, eventElement) {
 
@@ -41,10 +39,9 @@ export default function createVideoDelaySlider (audioSync, renderer, camera, eve
     // texture is what the user sees and interacts with.
     gui.domElement.style.visibility = "hidden";
 
-    const group = new InteractiveGroup();
-    for (let i = 0; i < 2; i++) {
-        group.listenToXRControllerEvents(renderer.xr.getController(i));
-    }
+    // XR controller input is handled by XRGuiPointer (register `mesh` with it), which also
+    // draws the ray and a cursor; a plain group is enough here.
+    const group = new THREE.Group();
 
     const mesh = new HTMLMesh(gui.domElement);
     group.add(mesh);
@@ -64,7 +61,7 @@ export default function createVideoDelaySlider (audioSync, renderer, camera, eve
  * delivered to the HTMLMesh and stopped there, so they neither start the video nor orbit the
  * camera. Everything else passes through untouched.
  */
-function forwardMouseEvents (mesh, renderer, camera, eventElement) {
+export function forwardMouseEvents (mesh, renderer, camera, eventElement) {
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
     const meshEvent = { type: "", data: new THREE.Vector2() };
