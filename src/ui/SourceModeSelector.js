@@ -33,7 +33,7 @@ export default function createSourceModeSelector (renderer, camera, eventElement
     ].join(";");
 
     const title = document.createElement("div");
-    title.textContent = "Sound source";
+    title.textContent = "Visualizer feed source";
     title.style.cssText = "font-weight:600;padding:2px 0 6px 0";
     root.appendChild(title);
 

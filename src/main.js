@@ -272,8 +272,20 @@ setTimeout(function init () {
         pointerDownAt = null;
         if (down && Math.hypot(event.clientX - down.x, event.clientY - down.y) > CLICK_MAX_TRAVEL_PX) return;
 
-        // Live input: no recording to start or pause.
-        if (isLiveMode()) return;
+        // Live input: no recording to start or pause. The play triangle over the hole-punch
+        // quad starts the visualizer from the microphone without entering XR.
+        if (isLiveMode()) {
+            if (arrangementApi && camera && renderer) {
+                const rect = renderer.domElement.getBoundingClientRect();
+                videoPlanePointer.set(
+                    ((event.clientX - rect.left) / rect.width) * 2 - 1,
+                    -((event.clientY - rect.top) / rect.height) * 2 + 1
+                );
+                videoPlaneRaycaster.setFromCamera(videoPlanePointer, camera);
+                if (arrangementApi.hitPlayButton(videoPlaneRaycaster.ray)) arrangementApi.startLive();
+            }
+            return;
+        }
 
         if (clickHitsVideoPlane(event)) togglePlayback(audioSync, startPlayback);
         else startPlayback();

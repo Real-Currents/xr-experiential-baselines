@@ -5,6 +5,12 @@ import { VIDEO_PLANE_RAISE_METERS } from '../setup/setupVideoLayerManager.js';
 const HOLE_SCALE = 1.5;
 /** Meters the hole-punch quad and its bar ring sit above their original place (the video planes do not move). */
 const HOLE_LIFT = 0.5;
+/** Height of the live-input play triangle, relative to the hole-punch quad's height. */
+const PLAY_SIZE = 0.3;
+/** In-plane rotation of the FFT bar ring about its centre (radians): low frequencies at the bottom. */
+const RING_ROTATION = Math.PI;
+/** Corner bevel radius of the play triangle, relative to its height. */
+const PLAY_BEVEL = 0.12;
 import { PLACES, makePlace, mixPlace, hybridPlace } from './places.js';
 
 /**
@@ -183,6 +189,7 @@ export default class ArrangementWorld {
         this._buildRings();
         this._buildShock();
         this._buildHolePunch();
+        this._buildPlayButton();
         this._buildLightAndFog();
         this._prepareVideoAndGrid();
 
@@ -346,6 +353,41 @@ export default class ArrangementWorld {
         this.shock = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 3), m);
         this.shock.visible = false; this.shock.frustumCulled = false; this.shock.name = 'arrangementShock';
         this.root.add(this.shock);
+    }
+
+    _buildPlayButton () {
+        // Live input, outside XR: a white play triangle with bevelled corners over the hole-punch
+        // quad. Clicking it starts the microphone; it then stays hidden until the page reloads.
+        const h = 1, w = h * Math.sqrt(3) / 2;
+        const pts = [new THREE.Vector2(0, -h / 2), new THREE.Vector2(w, 0), new THREE.Vector2(0, h / 2)];
+        const r = PLAY_BEVEL * h;
+        const shape = new THREE.Shape();
+        for (let i = 0; i < 3; i++) {
+            const c = pts[i], prev = pts[(i + 2) % 3], next = pts[(i + 1) % 3];
+            const a = c.clone().add(prev.clone().sub(c).setLength(r));
+            const b = c.clone().add(next.clone().sub(c).setLength(r));
+            if (i === 0) shape.moveTo(a.x, a.y); else shape.lineTo(a.x, a.y);
+            shape.quadraticCurveTo(c.x, c.y, b.x, b.y);
+        }
+        shape.closePath();
+        const g = new THREE.ShapeGeometry(shape, 12);
+        g.translate(-w / 3, 0, 0); // centroid at the origin
+        const m = new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false, side: THREE.DoubleSide });
+        this.playButton = new THREE.Mesh(g, m);
+        this.playButton.renderOrder = -29; this.playButton.visible = false; this.playButton.name = 'arrangementLivePlay';
+        this.playDismissed = false;
+        this.root.add(this.playButton);
+    }
+
+    /** Hide the live-input play triangle for good (until reload). */
+    dismissPlayButton () { this.playDismissed = true; this.playButton.visible = false; }
+
+    /** True if the ray hits the visible live-input play triangle. */
+    hitPlayButton (ray) {
+        if (!this.playButton.visible) return false;
+        this._playRaycaster = this._playRaycaster || new THREE.Raycaster();
+        this._playRaycaster.ray.copy(ray);
+        return this._playRaycaster.intersectObject(this.playButton, false).length > 0;
     }
 
     _buildHolePunch () {
@@ -570,6 +612,14 @@ export default class ArrangementWorld {
             this.hole.position.set(b.x, b.y - VIDEO_PLANE_RAISE_METERS + HOLE_LIFT, b.z);
             this.hole.scale.set(rect.w * HOLE_SCALE, rect.h * HOLE_SCALE, 1);
         }
+        // ---------- live-input play triangle (outside XR, until clicked)
+        const presenting = this.o.isPresenting && this.o.isPresenting();
+        this.playButton.visible = !!rect.hole && !this.playDismissed && !presenting;
+        if (this.playButton.visible) {
+            const k = rect.h * HOLE_SCALE * PLAY_SIZE;
+            this.playButton.position.copy(this.hole.position); this.playButton.position.z += 0.01;
+            this.playButton.scale.set(k, k, 1);
+        }
         // ---------- light and fog
         this.light.color.setRGB(P.accent[0], P.accent[1], P.accent[2]);
         this.light.intensity = (0.6 + 4 * bass * bass + 2 * f.kick) * (P.bars * 0.6 + 0.4) * (now.kind === 'silence' ? 0 : 1);
@@ -606,7 +656,7 @@ export default class ArrangementWorld {
             const lv = clamp01((spec[bin] + 90) / 60);
             const cur = this.ringLevels[i];
             this.ringLevels[i] = lv > cur ? cur + (lv - cur) * 0.7 : cur * Math.exp(-dt * 5);
-            const a = (i / N) * TAU;
+            const a = (i / N) * TAU + RING_ROTATION;
             const len = 0.08 + this.ringLevels[i] * (0.6 + 1.6 * P.ring) * (1 + 0.5 * f.kick);
             v.set(cx + Math.sin(a) * R * k * (rect.w / Math.hypot(rect.w, rect.h)) * 1.25, cy + Math.cos(a) * R * k * (rect.h / Math.hypot(rect.w, rect.h)) * 1.25, cz - 0.25);
             q.setFromAxisAngle(this._v2.set(0, 0, 1), -a);

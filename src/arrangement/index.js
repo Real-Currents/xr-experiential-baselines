@@ -51,11 +51,13 @@ export default function setupArrangementWorld ({ scene, parent, renderer, audioE
     const world = new ArrangementWorld({
         scene, parent, features: initial.features, cues: initial.cues,
         videoLayerManager, getQuadLayer, quadSize, isLive: isLiveMode,
+        isPresenting: () => !!(renderer && renderer.xr && renderer.xr.isPresenting),
     });
     onSourceModeChange(() => { const s = source(); world.setSource(s.features, s.cues); });
 
     /** Start the microphone (once). Call from a user gesture (Enter XR) so Web Audio may run. */
     function startLive () {
+        world.dismissPlayButton(); // the visualizer has been started once: no play triangle until reload
         liveFeatures._ensureContext();
         liveFeatures.resume();
         if (liveState === 'starting' || liveState === 'on') return;
@@ -133,5 +135,7 @@ export default function setupArrangementWorld ({ scene, parent, renderer, audioE
     }
 
     window.__arrangement = Object.freeze({ stats: () => ({ ...world.stats(), source: isLiveMode() ? 'live' : 'playback', live: liveState }) });
-    return { update, world, features, cues, startLive };
+    /** True if the ray hits the live-input play triangle (shown outside XR until first clicked). */
+    const hitPlayButton = (ray) => world.hitPlayButton(ray);
+    return { update, world, features, cues, startLive, hitPlayButton };
 }
