@@ -11,12 +11,12 @@
  *   - build:     the last part of a breakdown where the high band (2.5-8 kHz) and onset density
  *     rise steadily (riser / snare roll), up to the bass return;
  *   - drop:      the moment the sub-bass returns, snapped to the nearest kick onset;
- *   - places:    each stretch between drops/breakdowns gets a place id (intro, body, breakdown,
+ *   - moods:    each stretch between drops/breakdowns gets a mood id (intro, body, breakdown,
  *     build, drop) that the world maps to an environment preset.
  * Also estimates the tempo (onset autocorrelation) and writes a beat grid phase.
  *
  * The cue schema is the same one a live source would send over a WebRTC data channel:
- *   { version, tempo, beatOffset, duration, sections: [{start, end, kind, place, label}],
+ *   { version, tempo, beatOffset, duration, sections: [{start, end, kind, mood, label}],
  *     cues: [{t, type, ...}] }      (times in seconds on the audio clock)
  * Detection is a starting point: hand corrections go in an overrides file (see --overrides),
  * which replaces sections by index or start time and is applied after detection.
@@ -227,14 +227,14 @@ for (let i = 0; i < sections.length - 1; i++) {
 }
 // a final silence after the last sound, if present
 sections.sort((x, y) => x.startF - y.startF);
-// place ids: a counter per kind
+// mood ids: a counter per kind
 const counter = {};
 const secOut = sections.map((s, i) => {
     counter[s.kind] = (counter[s.kind] || 0) + 1;
     return {
         start: i === 0 ? 0 : f2t(s.startF),
         end: i + 1 < sections.length ? f2t(sections[i + 1].startF) : +duration.toFixed(3),
-        kind: s.kind, place: `${s.kind}${counter[s.kind]}`,
+        kind: s.kind, mood: `${s.kind}${counter[s.kind]}`,
         ...(s.strength !== undefined ? { strength: +s.strength.toFixed(2) } : {}),
     };
 }).filter(s => s.end - s.start > 0.5);
@@ -247,15 +247,33 @@ if (overridesFile) {
     if (Array.isArray(overrides.sections)) { secOut.length = 0; secOut.push(...overrides.sections); }
 }
 
+// ---- look-ahead: a build or gap names the mood it leads into (the first drop within the next
+// three sections), so a live receiver knows the destination when the section starts, however long
+// the build is. Sections with no drop ahead get no `toward` (the world then intensifies in place).
+secOut.forEach((s, i) => {
+    if (s.kind !== 'build' && s.kind !== 'gap') { delete s.toward; return; }
+    const d = secOut.slice(i + 1, i + 4).find(x => x.kind === 'drop');
+    if (d) s.toward = d.mood; else delete s.toward;
+});
+
 // ---- cues: section starts, drop moments, build progress, last bar before a drop
+// A section cue carries everything a live receiver needs without the section list: `until` (its
+// end; optional on the wire and revisable, e.g. a DJ extending a build), `strength`, `toward`
+// and `phases` (an ordered list of looks within the section, when present).
 const cues = [];
 for (const s of secOut) {
-    cues.push({ t: s.start, type: 'section', kind: s.kind, place: s.place });
-    if (s.kind === 'drop') cues.push({ t: s.start, type: 'drop', place: s.place });
-    if (s.kind === 'build') cues.push({ t: s.start, type: 'build', until: s.end, place: s.place });
-    if (s.kind === 'breakdown' || s.kind === 'gap') cues.push({ t: s.start, type: 'breakdown', until: s.end, place: s.place });
-    if (s.kind === 'lift' || s.kind === 'peak') cues.push({ t: s.start, type: 'lift', place: s.place });
+    cues.push({
+        t: s.start, type: 'section', kind: s.kind, mood: s.mood, until: s.end,
+        ...(s.strength !== undefined ? { strength: s.strength } : {}),
+        ...(s.toward ? { toward: s.toward } : {}),
+        ...(s.phases ? { phases: s.phases } : {}),
+    });
+    if (s.kind === 'drop') cues.push({ t: s.start, type: 'drop', mood: s.mood });
+    if (s.kind === 'build') cues.push({ t: s.start, type: 'build', until: s.end, mood: s.mood });
+    if (s.kind === 'breakdown' || s.kind === 'gap') cues.push({ t: s.start, type: 'breakdown', until: s.end, mood: s.mood });
+    if (s.kind === 'lift' || s.kind === 'peak') cues.push({ t: s.start, type: 'lift', mood: s.mood });
 }
+cues.push({ t: 0, type: 'grid', tempo, beatOffset: +((f2t(originF)) % (60 / tempo)).toFixed(3) });   // for a live receiver
 cues.sort((a, b) => a.t - b.t);
 
 // section label for humans: kind + mm:ss
@@ -285,7 +303,7 @@ const result = {
 mkdirSync(dirname(out), { recursive: true });
 writeFileSync(out, JSON.stringify(result, null, 1) + '\n');
 console.log(`tempo ${tempo} BPM, first kick ${f2t(originF)}s, ${secOut.length} sections -> ${out}`);
-for (const s of secOut) console.log(`  ${mmss(s.start).padStart(5)} - ${mmss(s.end).padStart(5)}  ${s.kind.padEnd(13)} ${s.place}`);
+for (const s of secOut) console.log(`  ${mmss(s.start).padStart(5)} - ${mmss(s.end).padStart(5)}  ${s.kind.padEnd(13)} ${s.mood}`);
 // diagnostics: sub-bass and high band at 2 s resolution, for hand checking
 if (args.includes('--dump')) {
     for (let t = 0; t < duration; t += 2) {

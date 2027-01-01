@@ -11,7 +11,7 @@ import * as THREE from 'three';
  *    so lighting stays right after displacement. Cheap: sines only, no noise lookups.
  *  - fragment: the portal shader's idea (shaders/portal/fragmentShader.glsl), a surface that is
  *    a window onto another image. The portal sampled a texture in screen space
- *    (gl_FragCoord/uResolution); here the "other image" is the current place's palette sampled
+ *    (gl_FragCoord/uResolution); here the "other image" is the current mood's palette sampled
  *    by world-space view direction, which looks the same through both eyes (screen space
  *    would differ per eye in XR). It is added as emission on top of the lit surface.
  *
@@ -38,7 +38,7 @@ float displaceAt (float u, float v) {
     float vt = v + uTwist * sin(u * 2.0 + uTime * 0.3);
     // large-scale swell: the sub-bass breathes the whole ring, the kick punches it
     float d = uSub * 0.22 + uKick * 0.12 * (0.5 + 0.5 * sin(u * 3.0));
-    // the place's waves: frequency/amplitude/speed follow the arrangement
+    // the mood's waves: frequency/amplitude/speed follow the arrangement
     d += uAmp * (0.55 * sin(u * floor(uFreq * 3.0 + 0.5) + uTime * uSpeed)
                + 0.35 * sin(vt * 3.0 - uTime * uSpeed * 1.3 + u * 2.0) * (0.4 + uMid)
                + 0.15 * sin(u * 11.0 + vt * 5.0 + uTime * uSpeed * 2.0) * uHigh);
@@ -90,7 +90,7 @@ vec3 hueRotA(vec3 c, float a) { const vec3 k = vec3(0.57735); float ca = cos(a);
 const FRAG_EMISSIVE = `
     #include <emissivemap_fragment>
     {
-        // portal colour: the place's palette seen through the surface, by view direction
+        // portal colour: the mood's palette seen through the surface, by view direction
         vec3 vdir = normalize(vWorldPosA - cameraPosition);
         float g = vdir.y * 0.5 + 0.5;
         float az = atan(vdir.z, vdir.x);

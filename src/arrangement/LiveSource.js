@@ -35,7 +35,7 @@ export class LiveAudioClock {
     stats () { return { kind: 'live', state: this.features.ctx ? this.features.ctx.state : null }; }
 }
 
-const DROP_PLACES = ['bloom', 'surge', 'crest', 'finale'];
+const DROP_MOODS = ['bloom', 'surge', 'crest', 'finale'];
 
 /** Minimum seconds in a section before the next change (drops may cut a build short). */
 const MIN_SECTION_S = 4;
@@ -93,10 +93,10 @@ export class LiveCueGenerator {
 
         const lull = k === 'intro' || k === 'build' || k === 'breakdown';
         if (lull && age > 2 && kickRecent && this.fast > Math.max(0.6, this.slow + 0.18)) {
-            const place = DROP_PLACES[this.drops++ % DROP_PLACES.length];
+            const mood = DROP_MOODS[this.drops++ % DROP_MOODS.length];
             const strength = Math.min(1, Math.max(0.4, (this.fast - this.slow) * 3));
-            this._section(t, 'drop', place, strength);
-            this.cues.push({ t, type: 'drop', place });
+            this._section(t, 'drop', mood, strength);
+            this.cues.push({ t, type: 'drop', mood });
             return;
         }
         if (age < MIN_SECTION_S) return;
@@ -108,9 +108,9 @@ export class LiveCueGenerator {
         if (k === 'breakdown' && this.fast < 0.3 && age > 8) { this._section(t, 'intro', 'pulse'); }
     }
 
-    _section (t, kind, place, strength = 1) {
+    _section (t, kind, mood, strength = 1) {
         this.kind = kind; this.since = t;
-        this.cues.push({ t, type: 'section', kind, place, label: kind });
+        this.cues.push({ t, type: 'section', kind, mood, label: kind });
         const s = this.cues.sections[this.cues.sections.length - 1];
         if (s) s.strength = strength;
     }

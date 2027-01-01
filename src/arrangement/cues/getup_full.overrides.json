@@ -1,17 +1,18 @@
 {
-  "note": "Hand corrections for getup_full.audio.m4a, applied after detection (scripts/arrangement-analyze.mjs --overrides). Boundaries 13.050-136.858, 296.356 and 312.541 are the detector's own (snapped to kick onsets); the peak/glide split of the second drop (224.609, 258.539) is added by hand at bar lines, from the per-bar energy table (densest percussion 3:45-4:19); 312.541 is relabelled from 'peak' to the finale drop (the sub-bass returns for two bars). Place ids name the environment presets in src/arrangement/places.js.",
+  "note": "Hand corrections for getup_full.audio.m4a, applied after detection (scripts/arrangement-analyze.mjs --overrides). Boundaries 13.050-136.858, 296.356 and 312.541 are the detector's own (snapped to kick onsets); the peak/glide split of the second drop (224.609, 258.539) is added by hand at bar lines, from the per-bar energy table (densest percussion 3:45-4:19); 312.541 is relabelled from 'peak' to the finale drop (the sub-bass returns for two bars). Mood ids name the environment presets in src/arrangement/moods.js. DROP 2 phases are a SUGGESTION (2026-12-31), to be edited by hand: surge, then bloom (pink/violet) blended in over bars 16-20, then crest blended in over bars 36-44, ending where the peak section (crest) starts; bars count from the section start at the track tempo.",
   "sections": [
-    { "start": 0,       "end": 13.05,   "kind": "silence",   "place": "void",    "label": "pre-roll silence" },
-    { "start": 13.05,   "end": 44.954,  "kind": "intro",     "place": "pulse",   "label": "intro: kick and bass, no sub, sparse mids (hand drums prominent)" },
-    { "start": 44.954,  "end": 73.05,   "kind": "build",     "place": "tide",    "label": "sub-bass enters, energy rising toward drop 1" },
-    { "start": 73.05,   "end": 74.954,  "kind": "gap",       "place": "breath",  "label": "1-bar tension gap: sub drops out" },
-    { "start": 74.954,  "end": 134.56,  "kind": "drop",      "place": "bloom",   "label": "DROP 1", "strength": 1.0 },
-    { "start": 134.56,  "end": 136.858, "kind": "gap",       "place": "breath",  "label": "1-bar gap: sub drops out" },
-    { "start": 136.858, "end": 224.609, "kind": "drop",      "place": "surge",   "label": "DROP 2 (re-drop)", "strength": 0.8 },
-    { "start": 224.609, "end": 258.539, "kind": "peak",      "place": "crest",   "label": "peak: densest percussion" },
-    { "start": 258.539, "end": 296.356, "kind": "ease",      "place": "glide",   "label": "easing, groove continues" },
-    { "start": 296.356, "end": 312.541, "kind": "breakdown", "place": "dusk",    "label": "bass drains away, sparse like the intro" },
-    { "start": 312.541, "end": 320.412, "kind": "drop",      "place": "finale",  "label": "finale: sub and highs return for two bars", "strength": 0.45 },
-    { "start": 320.412, "end": 326.73,  "kind": "silence",   "place": "void",    "label": "end" }
+    { "start": 0,       "end": 13.05,   "kind": "silence",   "mood": "void",    "label": "pre-roll silence" },
+    { "start": 13.05,   "end": 44.954,  "kind": "intro",     "mood": "pulse",   "label": "intro: kick and bass, no sub, sparse mids (hand drums prominent)" },
+    { "start": 44.954,  "end": 73.05,   "kind": "build",     "mood": "tide",    "label": "sub-bass enters, energy rising toward drop 1" },
+    { "start": 73.05,   "end": 74.954,  "kind": "gap",       "mood": "breath",  "label": "1-bar tension gap: sub drops out" },
+    { "start": 74.954,  "end": 134.56,  "kind": "drop",      "mood": "bloom",   "label": "DROP 1", "strength": 1.0 },
+    { "start": 134.56,  "end": 136.858, "kind": "gap",       "mood": "breath",  "label": "1-bar gap: sub drops out" },
+    { "start": 136.858, "end": 224.609, "kind": "drop",      "mood": "surge",   "label": "DROP 2 (re-drop)", "strength": 0.8,
+      "phases": [ { "mood": "surge", "bar": 0 }, { "mood": "bloom", "bar": 16, "blendBars": 4 }, { "mood": "crest", "bar": 36, "blendBars": 8 } ] },
+    { "start": 224.609, "end": 258.539, "kind": "peak",      "mood": "crest",   "label": "peak: densest percussion" },
+    { "start": 258.539, "end": 296.356, "kind": "ease",      "mood": "glide",   "label": "easing, groove continues" },
+    { "start": 296.356, "end": 312.541, "kind": "breakdown", "mood": "dusk",    "label": "bass drains away, sparse like the intro" },
+    { "start": 312.541, "end": 320.412, "kind": "drop",      "mood": "finale",  "label": "finale: sub and highs return for two bars", "strength": 0.45 },
+    { "start": 320.412, "end": 326.73,  "kind": "silence",   "mood": "void",    "label": "end" }
   ]
 }

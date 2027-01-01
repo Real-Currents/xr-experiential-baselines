@@ -3,7 +3,7 @@ import { VIDEO_PLANE_RAISE_METERS } from '../setup/setupVideoLayerManager.js';
 
 /** Size of the hole-punch quad and of the bar ring framing it, relative to the video quad (centres unchanged). */
 const HOLE_SCALE = 1.5;
-/** Meters the hole-punch quad and its bar ring sit above their original place (the video planes do not move). */
+/** Meters the hole-punch quad and its bar ring sit above their original mood (the video planes do not move). */
 const HOLE_LIFT = 0.5;
 /** Height of the live-input play triangle, relative to the hole-punch quad's height. */
 const PLAY_SIZE = 0.3;
@@ -11,7 +11,7 @@ const PLAY_SIZE = 0.3;
 const RING_ROTATION = Math.PI;
 /** Corner bevel radius of the play triangle, relative to its height. */
 const PLAY_BEVEL = 0.12;
-import { PLACES, makePlace, mixPlace, hybridPlace } from './places.js';
+import { MOODS, makeMood, mixMood, hybridMood } from './moods.js';
 
 /**
  * The arrangement world: environment layers that follow the music's arrangement (cues, look-ahead)
@@ -161,10 +161,11 @@ export default class ArrangementWorld {
         this.root.name = 'arrangementWorld';
         this.parent.add(this.root);
 
-        this.cur = makePlace(PLACES.void);      // the place being shown (smoothed)
-        this.target = makePlace(PLACES.void);   // where we are heading this frame
-        this._scratch = makePlace(PLACES.void);
-        this.owner = 'void';                    // the place that owns the world (changes at drops)
+        this.cur = makeMood(MOODS.void);      // the mood being shown (smoothed)
+        this.target = makeMood(MOODS.void);   // where we are heading this frame
+        this._scratch = makeMood(MOODS.void);
+        this._lookMood = makeMood(MOODS.void); // a section's look mid-phase-blend
+        this.owner = 'void';                    // the mood that owns the world (changes at drops)
         this.transition = 'section';            // 'section' | 'build' | 'drop'
         this.dropAt = -1e9;                     // cue time of the last drop (audio clock)
         this.dropStrength = 1;
@@ -439,16 +440,23 @@ export default class ArrangementWorld {
     }
 
     // ------------------------------------------------------------ cues
+    /** The mood a build or gap leads into: the section's `toward`, else the first drop within the next 3 sections. */
+    _toward (section, cues) {
+        if (section && section.toward) return section.toward;
+        for (let k = 1; k <= 3; k++) { const s = cues.nextSection(k); if (s && s.kind === 'drop') return s.mood; }
+        return null;
+    }
+
     _onCue (cue) {
         if (cue.type === 'drop') {
             this.dropAt = cue.t;
             const s = this.cues.sections && this.cues.sections.find(x => x.start === cue.t);
             this.dropStrength = s && s.strength !== undefined ? s.strength : 1;
-            this.owner = cue.place;
+            this.owner = cue.mood;
             this.transition = 'drop';
             this.counts.drops++;
             // the world changes owner on the kick: snap the target now
-            if (PLACES[cue.place]) mixPlace(this.target, PLACES[cue.place], PLACES[cue.place], 0);
+            if (MOODS[cue.mood]) mixMood(this.target, MOODS[cue.mood], MOODS[cue.mood], 0);
             this._shockStart = cue.t;
         } else if (cue.type === 'section') {
             this.counts.sections++;
@@ -460,7 +468,7 @@ export default class ArrangementWorld {
     /**
      * The audio clock jumped (first frame, seek, loop wrap, stalled tab, or a cue-channel
      * reconnect): take the state in force at the new time from the cue map, never from the
-     * previous frame. The owner is the last drop's place at or before t; the place mix is rebuilt
+     * previous frame. The owner is the last drop's mood at or before t; the mood mix is rebuilt
      * on the next update and applied without a crossfade; drop effects (shockwave, burst, torus
      * wave) are not replayed; ripples, pulses and torus ripples born at other times are cleared.
      */
@@ -518,27 +526,33 @@ export default class ArrangementWorld {
         const now = cues.update(clockMs);
         const t = now.t; // seconds on the cue timeline (audio clock)
 
-        // ---------- place targeting (arrangement + look-ahead)
+        // ---------- mood targeting (arrangement + look-ahead)
         if (now.sectionIndex !== this.lastSectionIdx) {
             this.lastSectionIdx = now.sectionIndex;
             if (now.kind !== 'drop') this.transition = (now.kind === 'build' || now.kind === 'gap') ? 'build' : 'section';
         }
-        const placeA = PLACES[now.place] || PLACES.void;
+        // the section's look: its mood, or where its phases stand at this audio time (a phase
+        // changes the look only; the owner and the drop effects change at drops)
+        const look = cues.lookAt ? cues.lookAt(now.section, t) : null;
+        let moodA = MOODS[now.mood] || MOODS.void;
+        if (look && (look.from !== now.mood || look.to !== now.mood)) {
+            moodA = mixMood(this._lookMood, MOODS[look.from] || moodA, MOODS[look.to] || moodA, look.w);
+        }
         if (now.kind === 'build' || now.kind === 'gap') {
-            // look ahead to the place the coming drop hands the world to
-            let next = null;
-            for (let k = 1; k <= 3; k++) { const s = cues.nextSection(k); if (s && s.kind === 'drop') { next = s; break; } }
-            const placeB = (next && PLACES[next.place]) || placeA;
+            // look ahead to the mood the coming drop hands the world to: named by the section
+            // (`toward`, known when it starts) or else found in the sections ahead. With none
+            // (microphone, undecided DJ), hybridMood(A, A) intensifies in place without morphing.
+            const moodB = MOODS[this._toward(now.section, cues)] || moodA;
             const k = now.kind === 'gap' ? 1 : Math.pow(now.progress, 1.4);
-            hybridPlace(this.target, placeA, placeB, k);
+            hybridMood(this.target, moodA, moodB, k);
         } else if (now.kind !== 'drop' || this.transition !== 'drop' || t - this.dropAt > 0.5) {
-            mixPlace(this.target, placeA, placeA, 0);
+            mixMood(this.target, moodA, moodA, 0);
         }
         // smoothing: a drop snaps (the kick owns the moment), builds track their own morph,
         // other section changes crossfade over a few seconds
         const tau = this.transition === 'drop' && t - this.dropAt < 1.5 ? 0.2 : this.transition === 'build' ? 0.4 : 2.5;
-        if (this._snap) { mixPlace(this.cur, this.target, this.target, 0); this._snap = false; } // after a resync: no crossfade
-        else mixPlace(this.cur, this.cur, this.target, 1 - Math.exp(-dt / tau));
+        if (this._snap) { mixMood(this.cur, this.target, this.target, 0); this._snap = false; } // after a resync: no crossfade
+        else mixMood(this.cur, this.cur, this.target, 1 - Math.exp(-dt / tau));
         const P = this.cur;
 
         const L = f.level;
@@ -741,7 +755,7 @@ export default class ArrangementWorld {
         U.u.uColor.value.setRGB(P.accent2[0], P.accent2[1], P.accent2[2]);
         U.u.uOpacity.value = 0.6;
         if (!running || P.pulse < 0.05 || now.kind === 'silence') return;
-        // pulses per beat: the place's rate, doubling through a build (capped at 2 per beat,
+        // pulses per beat: the mood's rate, doubling through a build (capped at 2 per beat,
         // i.e. 4 Hz at 120 BPM, and they are thin rings, not flashes)
         let perBeat = P.pulse;
         if (now.kind === 'build') perBeat = Math.min(2, P.pulse * (1 + Math.floor(now.progress * 3)));
@@ -797,8 +811,9 @@ export default class ArrangementWorld {
     stats () {
         const n = this.cues.now, nx = this.cues.next && this.cues.next();
         return {
-            t: +n.t.toFixed(2), section: n.kind, place: n.place, owner: this.owner, progress: +n.progress.toFixed(2),
-            next: nx ? { type: nx.type, place: nx.place, in: +nx.in.toFixed(2) } : null,
+            t: +n.t.toFixed(2), section: n.kind, mood: n.mood, owner: this.owner, progress: +n.progress.toFixed(2),
+            look: this.cues.lookAt ? (({ from, to, w, index }) => ({ from, to, w: +w.toFixed(3), phase: index }))(this.cues.lookAt()) : null,
+            next: nx ? { type: nx.type, mood: nx.mood, in: +nx.in.toFixed(2) } : null,
             features: this.features.stats(), counts: { ...this.counts },
             palette: { skyHorizon: this.cur.skyHorizon.map(v => +v.toFixed(2)), accent: this.cur.accent.map(v => +v.toFixed(2)) },
         };

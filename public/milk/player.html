@@ -1,0 +1,111 @@
+<!doctype html><meta charset=utf-8><title>Torus: .milk to GLSL</title>
+<style>html,body{margin:0;height:100%;background:#000;color:#ddd;font:15px system-ui;overflow:hidden}canvas{width:100%;height:100%;display:block}#b{position:fixed;left:16px;top:16px;display:flex;flex-direction:column;gap:8px;background:#000a;padding:8px 10px;border-radius:8px}#b .r{display:flex;gap:8px;align-items:center}#s{font-size:13px;color:#bbb;min-height:1.2em}#b label{display:flex;gap:6px;align-items:center;cursor:pointer}button{font:inherit;padding:6px 12px;border-radius:6px;border:1px solid #777;background:#222;color:#eee;cursor:pointer}button.on{background:#e878b4;color:#111;border-color:#e878b4}button[hidden]{display:none}
+/* Enter XR: where and how the other apps show it (src/main.css .xr-button) */
+.xr-button{position:fixed;left:calc(50% - 50px);bottom:20px;width:100px;padding:12px 6px;color:#fff;cursor:pointer;border:1px solid #fff;border-radius:4px;background:rgba(10,10,10,.5);font:bold 14px sans-serif;text-align:center;opacity:.75;outline:none;z-index:999}</style>
+<canvas id=c></canvas><div id=b><div class=r><button id=p>Play</button><button id=v1 class=on>Ray-marched</button><button id=v2>Rim + feedback</button></div><div class=r><label><input type=radio name=src value=live checked>Live input</label><label><input type=radio name=src value=playback>Playback recording</label></div><div id=s></div></div>
+<button id=xr class=xr-button hidden>Enter XR</button>
+<audio id=a loop src="/assets/videos/getup_full.audio.m4a"></audio>
+<script type=module>
+// Shadertoy-style runner for the two torus shaders, with a WebXR mode.
+// Desktop: full-window passes, as on Shadertoy. The sound is the clock (iTime = audio time).
+// XR: drawn per eye through mainVR(), each pixel's ray from that eye's pose and projection (real
+// stereo depth, the torus fixed in the room); no planes. Rim + feedback is a screen-space effect
+// for one fixed camera: in XR it is rendered once per frame into a 180-degree equirect image
+// (Buffer A compiled with DOME) shown as a half-sphere at infinity, fixed in the room, facing the
+// session's starting direction, like mono VR180 video. Where the browser grants WebXR layers
+// (Quest), that is an XREquirectLayer (composited by the headset) and the ray-marched version
+// an XRProjectionLayer; otherwise (e.g. the IWER emulator) one XRWebGLLayer, and each eye's rays
+// look the dome image up in a shader.
+const $=i=>document.getElementById(i),c=$('c'),au=$('a'),gl=c.getContext('webgl2',{antialias:false,xrCompatible:true});gl.getExtension('EXT_color_buffer_float');gl.getExtension('OES_texture_float_linear');
+const H=`#version 300 es\nprecision highp float;precision highp int;precision highp sampler2D;uniform vec3 iResolution;uniform float iTime;uniform float iTimeDelta;uniform int iFrame;uniform sampler2D iChannel0;uniform sampler2D iChannel1;\n`,M=`\nout vec4 _o;void main(){vec4 c=vec4(0.);mainImage(c,gl_FragCoord.xy);_o=c;}`;
+const VS=`#version 300 es\nin vec2 a;void main(){gl_Position=vec4(a,0.,1.);}`;
+// XR, per eye: the view-space ray through each vertex (z = -1) is affine in screen space, so
+// interpolating it is exact; it is then turned into the room's frame by the eye's pose.
+const VS_XR=`#version 300 es\nin vec2 a;uniform mat4 uProj;uniform mat4 uEyeToWorld;out vec3 vDir;void main(){vec4 p=inverse(uProj)*vec4(a,1.,1.);vDir=mat3(uEyeToWorld)*(p.xyz/-p.z);gl_Position=vec4(a,0.,1.);}`;
+const FS_DOME=`#version 300 es\nprecision highp float;uniform sampler2D iChannel0;in vec3 vDir;out vec4 _o;void main(){vec3 d=normalize(vDir);float lon=atan(d.x,-d.z),lat=asin(clamp(d.y,-1.,1.));vec3 c=abs(lon)>1.5708?vec3(0.):pow(texture(iChannel0,vec2(lon,lat)/3.14159+.5).xyz,vec3(.625));_o=vec4(c,max(c.r,max(c.g,c.b)));}`;
+// XR, ray-marched: the sky's opacity over passthrough (AR), as the app's sky dome: 0 = only the
+// ring floats in the room, 1 = opaque. 0.55 is the app's intro look (the first with a sky).
+const XR_SKY_OPACITY=0.55;
+const M_XR=`\nin vec3 vDir;uniform vec3 uEye;uniform vec2 uOrigin;out vec4 _o;void main(){vec4 c=vec4(0.);mainVR(c,gl_FragCoord.xy-uOrigin,uEye,normalize(vDir));_o=c;}`;
+const link=(vs,fs)=>{const p=gl.createProgram();for(const[t,x]of[[gl.VERTEX_SHADER,vs],[gl.FRAGMENT_SHADER,fs]]){const h=gl.createShader(t);gl.shaderSource(h,x);gl.compileShader(h);if(!gl.getShaderParameter(h,gl.COMPILE_STATUS)){$('s').textContent=gl.getShaderInfoLog(h);throw new Error(gl.getShaderInfoLog(h));}gl.attachShader(p,h);}gl.bindAttribLocation(p,0,'a');gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS)){$('s').textContent=gl.getProgramInfoLog(p);throw new Error(gl.getProgramInfoLog(p));}return p;};
+const prog=s=>link(VS,H+s+M);
+const fsTri=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,fsTri);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+const useBuf=b=>{gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);};useBuf(fsTri);
+const [ray,rim]=await Promise.all(['torus-raymarch.glsl','torus-rim-feedback.glsl'].map(f=>fetch(f,{cache:'no-store'}).then(r=>r.text())));
+const T={};rim.split(/^\/\/==== TAB: /m).slice(1).forEach(s=>T[s.slice(0,s.indexOf(' ===='))]=s.slice(s.indexOf('\n')+1));
+const P=prog(ray),A=prog(T.Common+T['Buffer A']),B=prog(T.Common+T['Buffer B']),I=prog(T.Common+T.Image);
+const PX=link(VS_XR,H+'#define SKY_OPACITY '+XR_SKY_OPACITY.toFixed(3)+'\n'+ray+M_XR),AD=prog('#define DOME\n'+T.Common+T['Buffer A']),PD=link(VS_XR,FS_DOME);
+const tex=(f,w,h,F,t,d)=>{const x=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,x);gl.texImage2D(gl.TEXTURE_2D,0,f,w,h,0,F,t,d);for(const q of[gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,q,gl.LINEAR);for(const q of[gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,q,gl.CLAMP_TO_EDGE);return x;};
+const fft=new Uint8Array(1024),F8=fft.subarray(0,512),W8=fft.subarray(512),aT=tex(gl.R8,512,2,gl.RED,gl.UNSIGNED_BYTE,fft);
+let bufs=null,bufW=0,bufH=0,an=null,mode=1,f=0,last=performance.now(),t0=last,n=0,tn=last,xrs=null,xrRef=null;
+// Feedback buffers (rim + feedback): window size on the desktop, XR_DOME_PX square in XR.
+const size=(w,h)=>{if(!xrs&&(c.width!==w||c.height!==h)){c.width=w;c.height=h;}if(!bufs||bufW!==w||bufH!==h){if(bufs)bufs.forEach(b=>{gl.deleteTexture(b.t);gl.deleteFramebuffer(b.f);});bufs=[0,1,2].map(()=>{const t=tex(gl.RGBA32F,w,h,gl.RGBA,gl.FLOAT,null),b=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,b);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0);return{t,f:b};});bufW=w;bufH=h;f=0;}};
+const winSize=()=>{const s=Math.min(1,1080/innerHeight);return[Math.max(128,Math.round(innerWidth*s)),Math.round(innerHeight*s)];};
+const uni=(p,k)=>gl.getUniformLocation(p,k);
+const setStd=(p,ch,w,h,t,dt)=>{gl.useProgram(p);ch.forEach((x,i)=>{gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,x);gl.uniform1i(uni(p,'iChannel'+i),i);});gl.uniform3f(uni(p,'iResolution'),w,h,1);gl.uniform1f(uni(p,'iTime'),t);gl.uniform1f(uni(p,'iTimeDelta'),dt);gl.uniform1i(uni(p,'iFrame'),f);};
+const draw=(p,fb,ch,t,dt,w=c.width,h=c.height)=>{setStd(p,ch,w,h,t,dt);gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.viewport(0,0,w,h);gl.drawArrays(gl.TRIANGLES,0,3);};
+// The sound is the clock: the recording's time, or the audio context's time for live input.
+const clockNow=now=>!an?(now-t0)/1000:live?ax.currentTime:au.currentTime;
+// Paused: silence in the texture, so the shaders fall back to their idle motion.
+const upload=()=>{const on=an&&playing();if(on||F8[0]||F8[8]||W8[0]!==128){if(on){an.getByteFrequencyData(F8);an.getByteTimeDomainData(W8);}else{F8.fill(0);W8.fill(128);}gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,aT);gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,512,2,gl.RED,gl.UNSIGNED_BYTE,fft);}};
+const feedback=(t,dt,pa=A)=>{const[a,x,y]=bufs;draw(pa,a.f,[aT],t,dt,bufW,bufH);draw(B,y.f,[a.t,x.t],t,dt,bufW,bufH);bufs=[a,y,x];return y.t;};
+const stat=(now,t,w,h)=>{f++;n++;if(now-tn>1000){$('s').textContent=Math.round(n*1000/(now-tn))+' fps, '+w+'x'+h+(xrs?' per eye (XR)':'')+', '+t.toFixed(1)+' s';n=0;tn=now;}};
+const loop=now=>{requestAnimationFrame(loop);if(xrs)return;const[w,h]=winSize();size(w,h);const dt=(now-last)/1000;last=now;const t=clockNow(now);upload();
+ if(mode===1)draw(P,null,[aT],t,dt);else{const bt=feedback(t,dt);draw(I,null,[bt],t,dt);}stat(now,t,c.width,c.height);};
+// ---------------------------------------------------------------- WebXR
+let xl=null;   // WebXR layers, when granted: { bd: XRWebGLBinding, proj, eq, fb, shown }
+// One eye of the ray-marched version (or of the shader dome), into the bound framebuffer.
+const drawEye=(v,vp,t,dt,dome)=>{gl.viewport(vp.x,vp.y,vp.width,vp.height);const p=dome?PD:PX;setStd(p,[dome||aT],vp.width,vp.height,t,dt);
+ gl.uniformMatrix4fv(uni(p,'uProj'),false,v.projectionMatrix);gl.uniformMatrix4fv(uni(p,'uEyeToWorld'),false,v.transform.matrix);
+ if(!dome){const e=v.transform.position;gl.uniform3f(uni(p,'uEye'),e.x,e.y,e.z);gl.uniform2f(uni(p,'uOrigin'),vp.x,vp.y);}gl.drawArrays(gl.TRIANGLES,0,3);};
+const target=x=>{gl.bindFramebuffer(gl.FRAMEBUFFER,xl.fb);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,x,0);};
+const xrFrame=(now,frame)=>{const s=frame.session;s.requestAnimationFrame(xrFrame);const pose=frame.getViewerPose(xrRef);if(!pose)return;
+ const dt=(now-last)/1000;last=now;const t=clockNow(now);upload();
+ let dome=null;if(mode===2){size(XR_DOME_PX,XR_DOME_PX);dome=feedback(t,dt,AD);}
+ let vw=0,vh=0;
+ if(xl){const want=mode===2?xl.eq:xl.proj;if(xl.shown!==want){s.updateRenderState({layers:[want]});xl.shown=want;}
+  if(mode===2){const sub=xl.bd.getSubImage(xl.eq,frame),vp=sub.viewport;target(sub.colorTexture);setStd(I,[dome],vp.width,vp.height,t,dt);gl.viewport(vp.x,vp.y,vp.width,vp.height);gl.drawArrays(gl.TRIANGLES,0,3);vw=vp.width;vh=vp.height;}
+  else for(const v of pose.views){const sub=xl.bd.getViewSubImage(xl.proj,v),vp=sub.viewport;target(sub.colorTexture);drawEye(v,vp,t,dt,null);if(vp.width>vw){vw=vp.width;vh=vp.height;}}}
+ else{const L=s.renderState.baseLayer;gl.bindFramebuffer(gl.FRAMEBUFFER,L.framebuffer);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);   // transparent: passthrough where nothing is drawn
+  for(const v of pose.views){const vp=L.getViewport(v);drawEye(v,vp,t,dt,dome);if(vp.width>vw){vw=vp.width;vh=vp.height;}}}
+ stat(now,t,vw,vh);};
+// Render scale of the XR layer (1 = the headset's recommended size). Ray marching is heavy at
+// full Quest resolution: this is a starting point, to be set from a measurement on the headset.
+const XR_SCALE=0.7;
+// Size of the rim + feedback dome image in XR (180 x 180 degrees). Also a starting point; its
+// three float feedback buffers take 16 bytes a pixel each (about 50 MB at 1024).
+const XR_DOME_PX=1024;
+const endXR=()=>{if(xl)gl.deleteFramebuffer(xl.fb);xl=null;xrs=null;xrRef=null;$('xr').textContent='Enter XR';};
+const enterXR=async()=>{if(xrs){xrs.end();return;}if(!playing())play().catch(e=>console.error(e));   // the click is the gesture the audio needs; not awaited: the session must not wait for the mic
+ // AR first, like the app: rim + feedback is transparent where black, so passthrough shows behind it
+ const type=await navigator.xr.isSessionSupported('immersive-ar')?'immersive-ar':'immersive-vr';
+ const s=await navigator.xr.requestSession(type,{optionalFeatures:['layers']});await gl.makeXRCompatible();xrRef=await s.requestReferenceSpace('local');
+ if(s.enabledFeatures&&s.enabledFeatures.includes('layers')&&'XRWebGLBinding'in window){try{const bd=new XRWebGLBinding(s,gl);
+   const proj=bd.createProjectionLayer({textureType:'texture',colorFormat:gl.RGBA8,depthFormat:0,scaleFactor:XR_SCALE});if('fixedFoveation'in proj)proj.fixedFoveation=1;
+   // the half-sphere: 180 x 180 degrees, infinitely far, facing -Z of the starting pose
+   const eq=bd.createEquirectLayer({space:xrRef,viewPixelWidth:XR_DOME_PX,viewPixelHeight:XR_DOME_PX,layout:'mono',radius:0,centralHorizontalAngle:Math.PI,upperVerticalAngle:Math.PI/2,lowerVerticalAngle:-Math.PI/2});
+   xl={bd,proj,eq,fb:gl.createFramebuffer(),shown:null};}catch(e){console.warn('WebXR layers unavailable, using one XRWebGLLayer:',e);xl=null;}}
+ if(!xl){const L=new XRWebGLLayer(s,gl,{antialias:false,depth:false,framebufferScaleFactor:XR_SCALE});if('fixedFoveation'in L)L.fixedFoveation=1;s.updateRenderState({baseLayer:L});}
+ console.log('[player] XR',s.mode,xl?'with WebXR layers (projection + equirect)':'with one XRWebGLLayer (shader dome)');xrs=s;f=0;$('xr').textContent='Exit XR';s.addEventListener('end',endXR);s.requestAnimationFrame(xrFrame);};
+if(navigator.xr)Promise.all(['immersive-vr','immersive-ar'].map(m=>navigator.xr.isSessionSupported(m).catch(()=>false))).then(r=>{if(r.some(Boolean)){$('xr').hidden=false;$('xr').onclick=()=>enterXR().catch(e=>{$('s').textContent='XR: '+e.message;console.error(e);});}});
+// ---------------------------------------------------------------- sound source
+// Live input (default, as in the app): the microphone, analysed only (never played back, no
+// echo). Playback recording: the soundtrack, analysed and played. Each has its own analyser.
+let ax=null,src=null,anPlay=null,anLive=null,mic=null,micOn=false,micWait=false,live=true;
+const ctx=()=>{if(!ax)ax=new AudioContext();return ax;};
+const playing=()=>live?micOn:!au.paused;
+const label=()=>{$('p').textContent=playing()?'Pause':'Play';};
+const play=async()=>{if(live&&micWait)return;const x=ctx();await x.resume();
+ if(live){if(!mic){micWait=true;$('p').textContent='Waiting for microphone';const slow=setTimeout(()=>{$('p').textContent='No microphone yet: check the permission prompt';},5000);
+   const st=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}}).finally(()=>{clearTimeout(slow);micWait=false;});
+   mic=x.createMediaStreamSource(st);anLive=x.createAnalyser();anLive.fftSize=2048;mic.connect(anLive);mic.stream=st;}   // stream kept referenced
+  else if(micOn){micOn=false;label();return;}   // Pause: stop visualizing the input (the mic stays open)
+  micOn=true;an=anLive;}
+ else{if(!src){src=x.createMediaElementSource(au);anPlay=x.createAnalyser();anPlay.fftSize=2048;src.connect(anPlay);anPlay.connect(x.destination);}
+  an=anPlay;au.paused?await au.play():au.pause();}
+ label();};
+const setSource=v=>{live=v==='live';if(live){if(!au.paused)au.pause();an=micOn?anLive:null;}else an=anPlay;f=0;label();};
+document.querySelectorAll('input[name=src]').forEach(r=>r.onchange=()=>r.checked&&setSource(r.value));
+$('p').onclick=()=>play().catch(e=>{label();$('p').textContent='Audio: '+e.message;console.error(e);});const set=m=>{mode=m;f=0;$('v1').className=m===1?'on':'';$('v2').className=m===2?'on':'';};$('v1').onclick=()=>set(1);$('v2').onclick=()=>set(2);
+window.__player={au,set,setSource,get analyser(){return an;},get ctx(){return ax;},get live(){return live;},get session(){return xrs;}};requestAnimationFrame(loop);
+</script>

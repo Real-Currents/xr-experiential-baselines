@@ -10,11 +10,11 @@ import { ElementAudioClock } from '../pipeline/AudioClock.js';
 import cueTrack from './cues/getup_full.cues.json';
 
 /**
- * "The world plays the arrangement" / "transitions become places".
+ * "The world plays the arrangement" / "transitions become moods".
  *
  *   (no query) or ?world=arrangement   on (the default since 2026-12-31)
  *   ?world=baseline                    off: the baseline world, untouched (any other value too)
- *   &debug=1                           plus a readout: section/place, next cue + countdown, band levels
+ *   &debug=1                           plus a readout: section/mood, next cue + countdown, band levels
  *
  * Two sound sources, chosen with the panel's radio selector (config/sourceMode.js):
  *   live      the microphone (startLive(), called on Enter XR); LiveCueGenerator writes the
@@ -118,14 +118,15 @@ export default function setupArrangementWorld ({ scene, parent, renderer, audioE
         if (dbg && (dbgTimer += dt) > 0.25) {
             dbgTimer = 0;
             const c = world.cues, fs = world.features;
-            const n = c.now, nx = c.next(), nd = c.next('drop'), L = fs.level;
+            const n = c.now, nx = c.next(), nd = c.next('drop'), L = fs.level, lk = c.lookAt && c.lookAt();
             dbg.textContent =
                 `source  ${isLiveMode() ? `live (${liveState})` : 'playback'}\n` +
                 `t ${mmss(n.t)} (${n.t.toFixed(1)}s)  beat ${(c.beatPhase() * 4 | 0) + 1}  ${c.tempo.toFixed(0)} bpm\n` +
                 `section ${n.kind.padEnd(9)} ${(n.progress * 100 | 0)}%\n` +
-                `place   ${n.place.padEnd(9)} owner ${world.owner}\n` +
-                `next    ${nx ? `${nx.type} ${nx.place || ''} in ${nx.in.toFixed(1)}s` : '-'}\n` +
-                `drop    ${nd ? `${nd.place} in ${nd.in.toFixed(1)}s` : '-'}\n` +
+                `mood    ${n.mood.padEnd(9)} owner ${world.owner}\n` +
+                (lk && lk.index >= 0 ? `phase   ${lk.index + 1}: ${lk.w < 1 ? `${lk.from} > ${lk.to} ${(lk.w * 100 | 0)}%` : lk.to}\n` : '') +
+                `next    ${nx ? `${nx.type} ${nx.mood || ''} in ${nx.in.toFixed(1)}s` : '-'}\n` +
+                `drop    ${nd ? `${nd.mood} in ${nd.in.toFixed(1)}s` : '-'}\n` +
                 `sub  ${bar(L.sub)}  bass ${bar(L.bass)}\n` +
                 `mid  ${bar(L.mid)}  high ${bar(L.high)}\n` +
                 `kick ${bar(fs.kick)}  drum ${bar(fs.drum)}\n` +

@@ -2,7 +2,7 @@
  "version": 1,
  "source": "getup_full.audio.m4a",
  "generatedBy": "scripts/arrangement-analyze.mjs",
- "generatedAt": "2026-12-31T05:55:57.993Z",
+ "generatedAt": "2027-01-01T03:26:32.036Z",
  "handCorrected": true,
  "duration": 326.73,
  "tempo": 120.25,
@@ -13,35 +13,37 @@
    "start": 0,
    "end": 13.05,
    "kind": "silence",
-   "place": "void",
+   "mood": "void",
    "label": "pre-roll silence"
   },
   {
    "start": 13.05,
    "end": 44.954,
    "kind": "intro",
-   "place": "pulse",
+   "mood": "pulse",
    "label": "intro: kick and bass, no sub, sparse mids (hand drums prominent)"
   },
   {
    "start": 44.954,
    "end": 73.05,
    "kind": "build",
-   "place": "tide",
-   "label": "sub-bass enters, energy rising toward drop 1"
+   "mood": "tide",
+   "label": "sub-bass enters, energy rising toward drop 1",
+   "toward": "bloom"
   },
   {
    "start": 73.05,
    "end": 74.954,
    "kind": "gap",
-   "place": "breath",
-   "label": "1-bar tension gap: sub drops out"
+   "mood": "breath",
+   "label": "1-bar tension gap: sub drops out",
+   "toward": "bloom"
   },
   {
    "start": 74.954,
    "end": 134.56,
    "kind": "drop",
-   "place": "bloom",
+   "mood": "bloom",
    "label": "DROP 1",
    "strength": 1
   },
@@ -49,43 +51,60 @@
    "start": 134.56,
    "end": 136.858,
    "kind": "gap",
-   "place": "breath",
-   "label": "1-bar gap: sub drops out"
+   "mood": "breath",
+   "label": "1-bar gap: sub drops out",
+   "toward": "surge"
   },
   {
    "start": 136.858,
    "end": 224.609,
    "kind": "drop",
-   "place": "surge",
+   "mood": "surge",
    "label": "DROP 2 (re-drop)",
-   "strength": 0.8
+   "strength": 0.8,
+   "phases": [
+    {
+     "mood": "surge",
+     "bar": 0
+    },
+    {
+     "mood": "bloom",
+     "bar": 16,
+     "blendBars": 4
+    },
+    {
+     "mood": "crest",
+     "bar": 36,
+     "blendBars": 8
+    }
+   ]
   },
   {
    "start": 224.609,
    "end": 258.539,
    "kind": "peak",
-   "place": "crest",
+   "mood": "crest",
    "label": "peak: densest percussion"
   },
   {
    "start": 258.539,
    "end": 296.356,
    "kind": "ease",
-   "place": "glide",
+   "mood": "glide",
    "label": "easing, groove continues"
   },
   {
    "start": 296.356,
    "end": 312.541,
    "kind": "breakdown",
-   "place": "dusk",
+   "mood": "dusk",
    "label": "bass drains away, sparse like the intro"
   },
   {
    "start": 312.541,
    "end": 320.412,
    "kind": "drop",
-   "place": "finale",
+   "mood": "finale",
    "label": "finale: sub and highs return for two bars",
    "strength": 0.45
   },
@@ -93,7 +112,7 @@
    "start": 320.412,
    "end": 326.73,
    "kind": "silence",
-   "place": "void",
+   "mood": "void",
    "label": "end"
   }
  ],
@@ -102,117 +121,157 @@
    "t": 0,
    "type": "section",
    "kind": "silence",
-   "place": "void"
+   "mood": "void",
+   "until": 13.05
+  },
+  {
+   "t": 0,
+   "type": "grid",
+   "tempo": 120.25,
+   "beatOffset": 0.077
   },
   {
    "t": 13.05,
    "type": "section",
    "kind": "intro",
-   "place": "pulse"
+   "mood": "pulse",
+   "until": 44.954
   },
   {
    "t": 44.954,
    "type": "section",
    "kind": "build",
-   "place": "tide"
+   "mood": "tide",
+   "until": 73.05,
+   "toward": "bloom"
   },
   {
    "t": 44.954,
    "type": "build",
    "until": 73.05,
-   "place": "tide"
+   "mood": "tide"
   },
   {
    "t": 73.05,
    "type": "section",
    "kind": "gap",
-   "place": "breath"
+   "mood": "breath",
+   "until": 74.954,
+   "toward": "bloom"
   },
   {
    "t": 73.05,
    "type": "breakdown",
    "until": 74.954,
-   "place": "breath"
+   "mood": "breath"
   },
   {
    "t": 74.954,
    "type": "section",
    "kind": "drop",
-   "place": "bloom"
+   "mood": "bloom",
+   "until": 134.56,
+   "strength": 1
   },
   {
    "t": 74.954,
    "type": "drop",
-   "place": "bloom"
+   "mood": "bloom"
   },
   {
    "t": 134.56,
    "type": "section",
    "kind": "gap",
-   "place": "breath"
+   "mood": "breath",
+   "until": 136.858,
+   "toward": "surge"
   },
   {
    "t": 134.56,
    "type": "breakdown",
    "until": 136.858,
-   "place": "breath"
+   "mood": "breath"
   },
   {
    "t": 136.858,
    "type": "section",
    "kind": "drop",
-   "place": "surge"
+   "mood": "surge",
+   "until": 224.609,
+   "strength": 0.8,
+   "phases": [
+    {
+     "mood": "surge",
+     "bar": 0
+    },
+    {
+     "mood": "bloom",
+     "bar": 16,
+     "blendBars": 4
+    },
+    {
+     "mood": "crest",
+     "bar": 36,
+     "blendBars": 8
+    }
+   ]
   },
   {
    "t": 136.858,
    "type": "drop",
-   "place": "surge"
+   "mood": "surge"
   },
   {
    "t": 224.609,
    "type": "section",
    "kind": "peak",
-   "place": "crest"
+   "mood": "crest",
+   "until": 258.539
   },
   {
    "t": 224.609,
    "type": "lift",
-   "place": "crest"
+   "mood": "crest"
   },
   {
    "t": 258.539,
    "type": "section",
    "kind": "ease",
-   "place": "glide"
+   "mood": "glide",
+   "until": 296.356
   },
   {
    "t": 296.356,
    "type": "section",
    "kind": "breakdown",
-   "place": "dusk"
+   "mood": "dusk",
+   "until": 312.541
   },
   {
    "t": 296.356,
    "type": "breakdown",
    "until": 312.541,
-   "place": "dusk"
+   "mood": "dusk"
   },
   {
    "t": 312.541,
    "type": "section",
    "kind": "drop",
-   "place": "finale"
+   "mood": "finale",
+   "until": 320.412,
+   "strength": 0.45
   },
   {
    "t": 312.541,
    "type": "drop",
-   "place": "finale"
+   "mood": "finale"
   },
   {
    "t": 320.412,
    "type": "section",
    "kind": "silence",
-   "place": "void"
+   "mood": "void",
+   "until": 326.73
   }
  ],
  "envelopes": {
