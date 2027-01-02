@@ -74,11 +74,12 @@ export class VideoLayerMovementSystem {
         const displacement = transform.velocity.clone().multiplyScalar(deltaTime);
         transform.offset.add(displacement);
 
-        // Clamp maximum offset from origin
-        const distSq = transform.offset.lengthSq();
-        if (distSq > maxOffset * maxOffset) {
-            transform.offset.normalize().multiplyScalar(maxOffset);
-        }
+        // Clamp: Z to its own range (it reaches farther away than toward the viewer), X and Y
+        // to +-maxOffset. Stop at a limit rather than drift on after it.
+        const o = transform.offset;
+        const z = Math.min(transform.maxZ ?? maxOffset, Math.max(transform.minZ ?? -maxOffset, o.z));
+        if (z !== o.z) transform.velocity.z = 0;
+        o.set(Math.min(maxOffset, Math.max(-maxOffset, o.x)), Math.min(maxOffset, Math.max(-maxOffset, o.y)), z);
     }
 }
 

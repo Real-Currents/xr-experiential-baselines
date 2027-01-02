@@ -52,6 +52,27 @@ export const MAX_STEP_S = 1.0;
 
 const sortPhases = (ph) => [...ph].sort((a, b) => a.bar - b.bar);
 
+/** Scene weights from a cue's `scenes`: a name, a list of names (weight 1 each), or { name: weight }. */
+export function sceneWeights (v) {
+    if (typeof v === 'string') return { [v]: 1 };
+    if (Array.isArray(v)) return Object.fromEntries(v.map(n => [n, 1]));
+    return { ...(v || {}) };
+}
+const sceneEntry = (e) => ({ start: e.start ?? e.t, weights: sceneWeights(e.scenes), transition: e.transition || { style: 'cut' }, ...(e.id !== undefined ? { id: e.id } : {}) });
+
+/**
+ * The look a section starts with (at bar 0): its first phase if that starts at bar 0 with no
+ * blend, else the section's own mood. What a drop snaps to and what a build heads for.
+ */
+export function moodAtStart (s) {
+    const ph = s && s.phases && sortPhases(s.phases);
+    if (ph && ph.length && ph[0].bar <= 0 && !(ph[0].blendBars > 0)) return ph[0].mood;
+    return s ? s.mood : null;
+}
+
+/** Scenes shown when no scene cue applies: today's world. */
+export const DEFAULT_SCENES = Object.freeze({ world: 1 });
+
 class BaseCueSource {
     constructor () {
         this.tempo = 120; this.beatOffset = 0;
@@ -104,22 +125,54 @@ class BaseCueSource {
      * The look in force at t within section s, from its `phases` (ordered by bar, counted from
      * the section start on the tempo grid). Worked out from t alone, never from stored progress,
      * so a seek, loop or resync lands in the right phase and blend. No phases (or before the
-     * first): the section's own mood. Returns a reused { from, to, w, index }; look = mix(from, to, w).
+     * first): the section's own mood. Returns a reused { from, to, w, index, fromStart, toStart }:
+     * look = mix(from, to, w); fromStart/toStart = the audio times (s) at which those looks began
+     * (the section start, or a phase's bar), for anything that evolves within a look (hue drift).
      */
     lookAt (s = this.now.section, t = this.now.t) {
-        const r = this._look || (this._look = { from: 'void', to: 'void', w: 1, index: -1 });
-        const own = s ? s.mood : this.now.mood;
-        r.from = r.to = own; r.w = 1; r.index = -1;
+        const r = this._look || (this._look = { from: 'void', to: 'void', w: 1, index: -1, fromStart: 0, toStart: 0 });
+        const own = s ? s.mood : this.now.mood, start = s ? s.start : 0;
+        r.from = r.to = own; r.w = 1; r.index = -1; r.fromStart = r.toStart = start;
         const ph = s && s.phases;
         if (!ph || !ph.length) return r;
-        const bars = (t - s.start) / (240 / this.tempo);
+        const barS = 240 / this.tempo, bars = (t - s.start) / barS;
         let j = -1;
         for (let i = 0; i < ph.length && ph[i].bar <= bars; i++) j = i;
         if (j < 0) return r;
         const bl = ph[j].blendBars || 0;
-        r.index = j; r.to = ph[j].mood;
-        if (bl > 0 && bars < ph[j].bar + bl) { r.from = j > 0 ? ph[j - 1].mood : own; r.w = (bars - ph[j].bar) / bl; }
-        else r.from = r.to;
+        r.index = j; r.to = ph[j].mood; r.toStart = start + ph[j].bar * barS;
+        if (bl > 0 && bars < ph[j].bar + bl) {
+            r.from = j > 0 ? ph[j - 1].mood : own; r.w = (bars - ph[j].bar) / bl;
+            r.fromStart = j > 0 ? start + ph[j - 1].bar * barS : start;
+        } else { r.from = r.to; r.fromStart = r.toStart; }
+        return r;
+    }
+
+    /**
+     * The scenes shown at t, with their weights, from the scene lane (audio time alone, like
+     * phases): the last entry at or before t, blended from the previous one over its
+     * `transition.bars` when style is 'blend'. Weights need not add up to 1 (layered scenes).
+     * No entries, or before the first: DEFAULT_SCENES. Also a look-ahead: the next entry, so a
+     * scene can be prepared before it is needed. Returns a reused
+     * { weights, index, next: { t, in, weights } | null }.
+     */
+    sceneAt (t = this.now.t) {
+        const r = this._scene || (this._scene = { weights: {}, index: -1, next: null, _next: { t: 0, in: 0, weights: null } });
+        const list = this.scenes || [];
+        let j = -1;
+        for (let i = 0; i < list.length && list[i].start <= t; i++) j = i;
+        for (const k in r.weights) delete r.weights[k];
+        const cur = j >= 0 ? list[j].weights : DEFAULT_SCENES;
+        const tr = j >= 0 ? list[j].transition : null;
+        const span = tr && tr.style === 'blend' ? (tr.bars || 0) * 240 / this.tempo : 0;
+        if (span > 0 && t < list[j].start + span) {
+            const k = (t - list[j].start) / span, prev = j > 0 ? list[j - 1].weights : DEFAULT_SCENES;
+            for (const n in prev) r.weights[n] = prev[n] * (1 - k);
+            for (const n in cur) r.weights[n] = (r.weights[n] || 0) + cur[n] * k;
+        } else Object.assign(r.weights, cur);
+        r.index = j;
+        const nx = list[j + 1];
+        if (nx) { r._next.t = nx.start; r._next.in = nx.start - t; r._next.weights = nx.weights; r.next = r._next; } else r.next = null;
         return r;
     }
 
@@ -138,6 +191,7 @@ export class FileCueTrack extends BaseCueSource {
         this.tempo = track.tempo || 120;
         this.beatOffset = track.beatOffset || 0;
         this.sections = track.sections.map(x => x.phases ? { ...x, phases: sortPhases(x.phases) } : x);
+        this.scenes = (track.scenes || []).map(sceneEntry).sort((a, b) => a.start - b.start);
         // the grid is set above; grid cues are for the live route (a receiver has no track header)
         this.cues = track.cues.filter(c => c.type !== 'grid').sort((a, b) => a.t - b.t);
         this._cueIdx = 0;
@@ -208,31 +262,67 @@ export class DataChannelCueSource extends BaseCueSource {
         super();
         this.pending = [];   // future cues, sorted by t
         this.sections = [];  // sections known so far (end may be unknown until the next one)
+        this.scenes = [];    // scene entries known so far, sorted by start
+        this._fired = new Set();   // ids of cues that have fired (they can no longer be moved)
         this._nextResult = { t: 0, in: 0, type: null };
         if (channel) channel.addEventListener('message', (e) => { try { this.push(JSON.parse(e.data)); } catch (_) {} });
     }
     push (cue) {
         if (cue.type === 'grid') { this.tempo = cue.tempo; this.beatOffset = cue.beatOffset || 0; return; }
+        // ids: a cue with the id of one not yet fired moves or changes it; { id, cancel: true }
+        // removes it. A cue that has fired cannot be moved or cancelled (it is ignored).
+        if (cue.id !== undefined) {
+            if (this._fired.has(cue.id)) return;
+            const old = this.pending.find(c => c.id === cue.id);
+            if (old) this._unsend(old);
+            if (cue.cancel) return;
+        } else if (cue.cancel) return;
         if (cue.type === 'section') {
-            // a section cue with a known start revises that section (until, toward, strength, phases)
+            // a section cue with a known start (and no id) revises that section
             const known = this.sections.find(x => x.start === cue.t);
-            if (known) { this._revise(known, cue); return; }
-            const s = { start: cue.t, end: cue.until ?? Infinity, kind: cue.kind, mood: cue.mood, label: cue.label || cue.kind };
-            this._revise(s, { ...cue, until: undefined });
-            let i = this.sections.findIndex(x => x.start > s.start);
-            if (i < 0) i = this.sections.length;
-            this.sections.splice(i, 0, s);                       // kept sorted by start
-            const prev = this.sections[i - 1], next = this.sections[i + 1];
-            if (prev && prev.end > s.start) this._setEnd(prev, s.start);
-            if (next && s.end > next.start) s.end = next.start;
+            if (known) { this._revise(known, cue); this._reflow(); return; }
+            const s = { start: cue.t, end: Infinity, kind: cue.kind, mood: cue.mood, label: cue.label || cue.kind };
+            this._revise(s, cue);
+            this.sections.push(s);
+            this._reflow();
+        } else if (cue.type === 'scene') {
+            const known = cue.id === undefined && this.scenes.find(x => x.start === cue.t);
+            if (known) this.scenes.splice(this.scenes.indexOf(known), 1);
+            this.scenes.push(sceneEntry({ ...cue, start: cue.t }));
+            this.scenes.sort((a, b) => a.start - b.start);
+            if (known) return;   // a revision: its cue is already pending
         }
         this.pending.push(cue); this.pending.sort((a, b) => a.t - b.t);
     }
+    /** Take back a cue that has not fired, and what it put in the section or scene lists. */
+    _unsend (c) {
+        this.pending.splice(this.pending.indexOf(c), 1);
+        if (c.type === 'section') {
+            const s = this.sections.find(x => x.start === c.t);
+            if (s && !(this._lastT !== null && this._lastT >= s.start)) { this.sections.splice(this.sections.indexOf(s), 1); this._reflow(); }
+        } else if (c.type === 'scene') {
+            const e = this.scenes.find(x => x.start === c.t && x.id === c.id);
+            if (e) this.scenes.splice(this.scenes.indexOf(e), 1);
+        }
+    }
     _revise (s, cue) {
-        if (cue.until !== undefined) this._setEnd(s, cue.until ?? Infinity);
+        if (cue.until !== undefined) { if (cue.until === null) delete s._until; else s._until = cue.until; }
         if (cue.strength !== undefined) s.strength = cue.strength;
         if (cue.toward !== undefined) { if (cue.toward) s.toward = cue.toward; else delete s.toward; }
         if (cue.phases !== undefined) { if (cue.phases && cue.phases.length) s.phases = sortPhases(cue.phases); else delete s.phases; }
+    }
+    /**
+     * Sort the sections and give each its end: its own `until` if sent, else open, and never past
+     * the next section's start. Recomputed after any change, so moving or cancelling one section
+     * cannot leave a neighbour with a stale end.
+     */
+    _reflow () {
+        this.sections.sort((a, b) => a.start - b.start);
+        for (let i = 0; i < this.sections.length; i++) {
+            const s = this.sections[i], next = this.sections[i + 1];
+            const end = Math.min(s._until ?? Infinity, next ? next.start : Infinity);
+            if (end !== s.end) this._setEnd(s, end);
+        }
     }
     /** New end for s; if it is playing, anchor its progress where it stands (no jump, no reversal). */
     _setEnd (s, end) {
@@ -244,9 +334,10 @@ export class DataChannelCueSource extends BaseCueSource {
      * After a reconnect: replace what we know with the source's snapshot (sections so far, future
      * cues) and rebuild the state at the current time on the next update.
      */
-    resync ({ sections = [], cues = [], tempo, beatOffset } = {}) {
+    resync ({ sections = [], scenes = [], cues = [], tempo, beatOffset } = {}) {
         this.sections = sections.map(x => ({ ...x, ...(x.phases ? { phases: sortPhases(x.phases) } : {}) })).sort((a, b) => a.start - b.start);
-        this.pending = cues.filter(c => c.type !== 'section').sort((a, b) => a.t - b.t);
+        this.scenes = scenes.map(sceneEntry).sort((a, b) => a.start - b.start);
+        this.pending = cues.filter(c => c.type !== 'section' && c.type !== 'scene').sort((a, b) => a.t - b.t);
         if (tempo) { this.tempo = tempo; this.beatOffset = beatOffset || 0; }
         this._lastT = null;
     }
@@ -267,6 +358,7 @@ export class DataChannelCueSource extends BaseCueSource {
         }
         while (this.pending.length && this.pending[0].t <= t) {
             const c = this.pending.shift();
+            if (c.id !== undefined) this._fired.add(c.id);
             if (c.type === 'section') {
                 const i = this.sections.findIndex(s => s.start === c.t);
                 const s = this.sections[i];

@@ -136,7 +136,7 @@ const makePair = (off, opts) => { const v = makeEl(opts), a = makeEl(opts); retu
     const hi = tr.offset.z;
     axisY = 1; for (let i = 0; i < 8000; i++) world.update(1 / 60);
     const lo = tr.offset.z;
-    results.t8_clamp = { maxOffset: tr.maxOffset, hi: +hi.toFixed(2), lo: +lo.toFixed(2), ok: Math.abs(hi - 10) < 0.01 && Math.abs(lo + 10) < 0.01 };
+    results.t8_clamp = { minZ: tr.minZ, maxZ: tr.maxZ, hi: +hi.toFixed(2), lo: +lo.toFixed(2), ok: Math.abs(hi - 10) < 0.01 && Math.abs(lo + 15) < 0.01 };
 }
 
 results.tolerance = DRIFT_TOLERANCE_SECONDS;

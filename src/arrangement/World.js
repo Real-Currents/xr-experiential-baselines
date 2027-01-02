@@ -12,6 +12,10 @@ const RING_ROTATION = Math.PI;
 /** Corner bevel radius of the play triangle, relative to its height. */
 const PLAY_BEVEL = 0.12;
 import { MOODS, makeMood, mixMood, hybridMood } from './moods.js';
+import { moodAtStart } from './CueSource.js';
+
+/** Mood values that are layer intensities: the world scene scales these by its weight. */
+const WEIGHTED_LAYERS = ['skyOpacity', 'particles', 'bars', 'ring', 'blocks', 'wave', 'cube', 'aurora', 'pulse', 'fog'];
 
 /**
  * The arrangement world: environment layers that follow the music's arrangement (cues, look-ahead)
@@ -160,11 +164,17 @@ export default class ArrangementWorld {
         this.root = new THREE.Group();
         this.root.name = 'arrangementWorld';
         this.parent.add(this.root);
+        // the stage (hole-punch quad, play triangle): shown in every scene, see updateStage()
+        this.stage = new THREE.Group();
+        this.stage.name = 'arrangementStage';
+        this.parent.add(this.stage);
 
         this.cur = makeMood(MOODS.void);      // the mood being shown (smoothed)
         this.target = makeMood(MOODS.void);   // where we are heading this frame
         this._scratch = makeMood(MOODS.void);
         this._lookMood = makeMood(MOODS.void); // a section's look mid-phase-blend
+        this._weighted = makeMood(MOODS.void); // the mood with its layers scaled by the world scene's weight
+        this._frame = { dt: 0, t: 0, running: false, dropAge: 99 };
         this.owner = 'void';                    // the mood that owns the world (changes at drops)
         this.transition = 'section';            // 'section' | 'build' | 'drop'
         this.dropAt = -1e9;                     // cue time of the last drop (audio clock)
@@ -377,7 +387,7 @@ export default class ArrangementWorld {
         this.playButton = new THREE.Mesh(g, m);
         this.playButton.renderOrder = -29; this.playButton.visible = false; this.playButton.name = 'arrangementLivePlay';
         this.playDismissed = false;
-        this.root.add(this.playButton);
+        this.stage.add(this.playButton);
     }
 
     /** Hide the live-input play triangle for good (until reload). */
@@ -402,14 +412,20 @@ export default class ArrangementWorld {
         });
         this.hole = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), m);
         this.hole.renderOrder = -30; this.hole.visible = false; this.hole.frustumCulled = false; this.hole.name = 'arrangementHolePunch';
-        this.root.add(this.hole);
+        this.stage.add(this.hole);
     }
 
     _buildLightAndFog () {
         // behind and above the VideoPlane: it colours the space, not the torus faces up close
         this.light = new THREE.PointLight(0xffffff, 0, 28, 1.5);
         this.light.position.set(0, 5, -11);
-        this.root.add(this.light);
+        // the world scene's own light lives in its own group, which stays visible in every scene:
+        // hiding a light changes the light count, so every lit material would compile another
+        // program on a cut. At weight 0 it is at intensity 0 instead (see lightResponse()).
+        this.lights = new THREE.Group();
+        this.lights.name = 'arrangementWorldLights';
+        this.lights.add(this.light);
+        this.parent.add(this.lights);
         this.prevFog = this.scene.fog;
         this.fog = new THREE.FogExp2(0x000000, 0);
         this.scene.fog = this.fog;
@@ -439,11 +455,20 @@ export default class ArrangementWorld {
         this.grid = Object.values(grid).map(g => ({ mesh: g, base: g.material.opacity, color: g.material.color.clone() }));
     }
 
+    /** Hue drift (radians) of the section's look at audio time t: each look's hueDrift (rad/min) times the minutes since it began. */
+    _hueAt (look, fallback, t) {
+        if (!look) return 0;
+        const a = (MOODS[look.from] || fallback).hueDrift * Math.max(0, t - look.fromStart) / 60;
+        if (look.w >= 1) return (MOODS[look.to] || fallback).hueDrift * Math.max(0, t - look.toStart) / 60;
+        const b = (MOODS[look.to] || fallback).hueDrift * Math.max(0, t - look.toStart) / 60;
+        return a + (b - a) * look.w;
+    }
+
     // ------------------------------------------------------------ cues
     /** The mood a build or gap leads into: the section's `toward`, else the first drop within the next 3 sections. */
     _toward (section, cues) {
         if (section && section.toward) return section.toward;
-        for (let k = 1; k <= 3; k++) { const s = cues.nextSection(k); if (s && s.kind === 'drop') return s.mood; }
+        for (let k = 1; k <= 3; k++) { const s = cues.nextSection(k); if (s && s.kind === 'drop') return moodAtStart(s); }
         return null;
     }
 
@@ -455,8 +480,10 @@ export default class ArrangementWorld {
             this.owner = cue.mood;
             this.transition = 'drop';
             this.counts.drops++;
-            // the world changes owner on the kick: snap the target now
-            if (MOODS[cue.mood]) mixMood(this.target, MOODS[cue.mood], MOODS[cue.mood], 0);
+            // the world changes owner on the kick: snap the target now, to the look the drop
+            // section starts with (its bar-0 phase, if any), not necessarily its own mood
+            const m0 = s ? moodAtStart(s) : cue.mood;
+            if (MOODS[m0]) mixMood(this.target, MOODS[m0], MOODS[m0], 0);
             this._shockStart = cue.t;
         } else if (cue.type === 'section') {
             this.counts.sections++;
@@ -519,6 +546,18 @@ export default class ArrangementWorld {
      * @param {boolean} running audio playing
      */
     update (dt, clockMs, running) {
+        this.conduct(dt, clockMs, running);
+        this.render(1);
+        this.updateStage();
+        this.updateRing();
+    }
+
+    /**
+     * The conductor's job, once per frame whatever is showing: advance the features and the cue
+     * track, and work out the blended mood (this.cur), the hue drift and the drop state. Every
+     * scene reads the result (see inputs()); render() draws the world scene from it.
+     */
+    conduct (dt, clockMs, running) {
         const f = this.features, cues = this.cues;
         dt = Math.min(dt, 0.1);
         this.time += dt;
@@ -551,14 +590,39 @@ export default class ArrangementWorld {
         // smoothing: a drop snaps (the kick owns the moment), builds track their own morph,
         // other section changes crossfade over a few seconds
         const tau = this.transition === 'drop' && t - this.dropAt < 1.5 ? 0.2 : this.transition === 'build' ? 0.4 : 2.5;
-        if (this._snap) { mixMood(this.cur, this.target, this.target, 0); this._snap = false; } // after a resync: no crossfade
-        else mixMood(this.cur, this.cur, this.target, 1 - Math.exp(-dt / tau));
-        const P = this.cur;
+        // hue drift: from the audio time alone, starting at 0 when each look starts, in the
+        // documented unit (radians per minute), blended like the look itself; it goes through the
+        // same smoothing as the mood, so a section change never makes it jump
+        const hueTarget = this._hueAt(look, moodA, t);
+        if (this._snap) { mixMood(this.cur, this.target, this.target, 0); this.hue = hueTarget; this._snap = false; } // after a resync: no crossfade
+        else { const a = 1 - Math.exp(-dt / tau); mixMood(this.cur, this.cur, this.target, a); this.hue += (hueTarget - this.hue) * a; }
+        const fr = this._frame;
+        fr.dt = dt; fr.t = t; fr.running = running; fr.dropAge = running ? t - this.dropAt : 99;
+    }
+
+    /** What every scene gets each frame: the blended mood, the audio features and the audio time. */
+    inputs () {
+        const fr = this._frame;
+        return { mood: this.cur, hue: this.hue, features: this.features, t: fr.t, dt: fr.dt, running: fr.running, dropAge: fr.dropAge, cues: this.cues };
+    }
+
+    /**
+     * Draw the world scene from the conductor's result. weight (0..1) scales its intensity layers
+     * (sky, particles, bars, ring, blocks, waveform, cubes, aurora, pulses), so it can blend with
+     * another scene; 1 = exactly as before. The shared ring is not drawn here (updateRing()).
+     */
+    render (weight = 1) {
+        const f = this.features, cues = this.cues, now = cues.now;
+        const { dt, t, running } = this._frame;
+        let P = this.cur;
+        if (weight < 1) {
+            P = mixMood(this._weighted, this.cur, this.cur, 0);
+            for (const k of WEIGHTED_LAYERS) P[k] *= weight;
+        }
 
         const L = f.level;
         const bass = Math.max(L.sub, L.bass * 0.8), mid = L.mid, high = Math.max(L.high, L.air * 0.8);
-        this.hue = (this.hue + dt * P.hueDrift / 60 * TAU) % TAU;
-        const dropAge = running ? t - this.dropAt : 99;
+        const dropAge = this._frame.dropAge;
 
         // ---------- sky
         const su = this.skyU;
@@ -616,6 +680,23 @@ export default class ArrangementWorld {
             this.shockU.uAlpha.value = (1 - k) * (1 - k) * 0.9 * this.dropStrength;
             this.shockU.uColor.value.setRGB(P.accent2[0], P.accent2[1], P.accent2[2]);
         } else this.shock.visible = false;
+        // ---------- light and fog
+        this.lightResponse(this.cur, f, now, weight);
+        this.fog.color.setRGB(P.skyHorizon[0] * 0.6, P.skyHorizon[1] * 0.6, P.skyHorizon[2] * 0.6);
+        this.fog.density = P.fog;
+        // ---------- grid
+        for (const g of this.grid) {
+            g.mesh.material.opacity = g.base * P.grid;
+            g.mesh.material.color.copy(g.color).lerp(this._c.setRGB(P.accent2[0], P.accent2[1], P.accent2[2]), 0.35 * (1 - P.grid));
+        }
+    }
+
+    /**
+     * The stage: what must stay whatever scenes are showing, so the VideoPlane stays readable:
+     * the hole-punch quad for the XR quad layer, and the live-input play triangle. Every frame.
+     */
+    updateStage () {
+        const rect = this._videoRect();
         // ---------- hole punch for the XR quad layer
         this.hole.visible = !!(rect.quad || rect.hole);
         // Part of the grid: fixed in the parent's (stationary grid's) frame at the quad layer's
@@ -634,18 +715,31 @@ export default class ArrangementWorld {
             this.playButton.position.copy(this.hole.position); this.playButton.position.z += 0.01;
             this.playButton.scale.set(k, k, 1);
         }
-        // ---------- light and fog
-        this.light.color.setRGB(P.accent[0], P.accent[1], P.accent[2]);
-        this.light.intensity = (0.6 + 4 * bass * bass + 2 * f.kick) * (P.bars * 0.6 + 0.4) * (now.kind === 'silence' ? 0 : 1);
-        this.fog.color.setRGB(P.skyHorizon[0] * 0.6, P.skyHorizon[1] * 0.6, P.skyHorizon[2] * 0.6);
-        this.fog.density = P.fog;
-        // ---------- grid
-        for (const g of this.grid) {
-            g.mesh.material.opacity = g.base * P.grid;
-            g.mesh.material.color.copy(g.color).lerp(this._c.setRGB(P.accent2[0], P.accent2[1], P.accent2[2]), 0.35 * (1 - P.grid));
-        }
-        // ---------- torus uniforms
-        if (this.torusU) this._updateTorus(P, f, t, dropAge, dt);
+    }
+
+    /**
+     * The world scene's light response: mood (and sound) in, light settings out. Today's formula
+     * (accent colour; bass, kick and the bars layer set the intensity; dark in silence), scaled by
+     * the scene's weight, because three.js has no light linking: this light reaches everything in
+     * the scene (the gloves too), so during a blend it must fade with its scene.
+     */
+    lightResponse (mood, f, now, weight) {
+        const L = f.level, bass = Math.max(L.sub, L.bass * 0.8);
+        this.light.color.setRGB(mood.accent[0], mood.accent[1], mood.accent[2]);
+        this.light.intensity = weight * (0.6 + 4 * bass * bass + 2 * f.kick) * (mood.bars * 0.6 + 0.4) * (now.kind === 'silence' ? 0 : 1);
+    }
+
+    /** The world scene's weight went to 0: its light to 0 (kept, not hidden), no fog, the stage grid back as it was. */
+    resetStage () {
+        this.light.intensity = 0;
+        this.fog.density = 0;
+        for (const g of this.grid) { g.mesh.material.opacity = g.base; g.mesh.material.color.copy(g.color); }
+    }
+
+    /** The shared ring's audio-reactive uniforms, from the conductor's result (any scene showing the ring calls this). */
+    updateRing () {
+        const fr = this._frame;
+        if (this.torusU) this._updateTorus(this.cur, this.features, fr.t, fr.dropAge, fr.dt);
     }
 
     _updateRing (rect, P, f, dt) {

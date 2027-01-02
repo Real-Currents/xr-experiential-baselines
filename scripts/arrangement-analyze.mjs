@@ -24,6 +24,7 @@
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, resolve, basename } from 'node:path';
+import { moodAtStart } from '../src/arrangement/CueSource.js';
 
 const args = process.argv.slice(2);
 const input = args[0];
@@ -247,34 +248,60 @@ if (overridesFile) {
     if (Array.isArray(overrides.sections)) { secOut.length = 0; secOut.push(...overrides.sections); }
 }
 
-// ---- look-ahead: a build or gap names the mood it leads into (the first drop within the next
-// three sections), so a live receiver knows the destination when the section starts, however long
-// the build is. Sections with no drop ahead get no `toward` (the world then intensifies in place).
-secOut.forEach((s, i) => {
-    if (s.kind !== 'build' && s.kind !== 'gap') { delete s.toward; return; }
-    const d = secOut.slice(i + 1, i + 4).find(x => x.kind === 'drop');
-    if (d) s.toward = d.mood; else delete s.toward;
-});
+// ---- look-ahead: a build or gap names the mood it leads into (the look the first drop within
+// the next three sections starts with: its bar-0 phase, else its mood), so a live receiver knows
+// the destination when the section starts, however long the build is. Sections with no drop ahead
+// get no `toward` (the world then intensifies in place).
+function setToward (secs) {
+    secs.forEach((s, i) => {
+        if (s.kind !== 'build' && s.kind !== 'gap') { delete s.toward; return; }
+        const d = secs.slice(i + 1, i + 4).find(x => x.kind === 'drop');
+        if (d) s.toward = moodAtStart(d); else delete s.toward;
+    });
+}
 
 // ---- cues: section starts, drop moments, build progress, last bar before a drop
 // A section cue carries everything a live receiver needs without the section list: `until` (its
 // end; optional on the wire and revisable, e.g. a DJ extending a build), `strength`, `toward`
-// and `phases` (an ordered list of looks within the section, when present).
-const cues = [];
-for (const s of secOut) {
-    cues.push({
-        t: s.start, type: 'section', kind: s.kind, mood: s.mood, until: s.end,
-        ...(s.strength !== undefined ? { strength: s.strength } : {}),
-        ...(s.toward ? { toward: s.toward } : {}),
-        ...(s.phases ? { phases: s.phases } : {}),
-    });
-    if (s.kind === 'drop') cues.push({ t: s.start, type: 'drop', mood: s.mood });
-    if (s.kind === 'build') cues.push({ t: s.start, type: 'build', until: s.end, mood: s.mood });
-    if (s.kind === 'breakdown' || s.kind === 'gap') cues.push({ t: s.start, type: 'breakdown', until: s.end, mood: s.mood });
-    if (s.kind === 'lift' || s.kind === 'peak') cues.push({ t: s.start, type: 'lift', mood: s.mood });
+// and `phases` (an ordered list of looks within the section, when present). Scene cues carry
+// the scene lane: { t, type: 'scene', scenes, transition?, id? }.
+function buildCues (secs, scenes = []) {
+    const cues = [];
+    for (const s of secs) {
+        cues.push({
+            t: s.start, type: 'section', kind: s.kind, mood: s.mood, until: s.end,
+            ...(s.strength !== undefined ? { strength: s.strength } : {}),
+            ...(s.toward ? { toward: s.toward } : {}),
+            ...(s.phases ? { phases: s.phases } : {}),
+        });
+        if (s.kind === 'drop') cues.push({ t: s.start, type: 'drop', mood: s.mood });
+        if (s.kind === 'build') cues.push({ t: s.start, type: 'build', until: s.end, mood: s.mood });
+        if (s.kind === 'breakdown' || s.kind === 'gap') cues.push({ t: s.start, type: 'breakdown', until: s.end, mood: s.mood });
+        if (s.kind === 'lift' || s.kind === 'peak') cues.push({ t: s.start, type: 'lift', mood: s.mood });
+    }
+    for (const e of scenes) cues.push({ t: e.start, type: 'scene', scenes: e.scenes, ...(e.transition ? { transition: e.transition } : {}), ...(e.id !== undefined ? { id: e.id } : {}) });
+    cues.push({ t: 0, type: 'grid', tempo, beatOffset: +((f2t(originF)) % (60 / tempo)).toFixed(3) });   // for a live receiver
+    return cues.sort((a, b) => a.t - b.t);
 }
-cues.push({ t: 0, type: 'grid', tempo, beatOffset: +((f2t(originF)) % (60 / tempo)).toFixed(3) });   // for a live receiver
-cues.sort((a, b) => a.t - b.t);
+setToward(secOut);
+const cues = buildCues(secOut);
+
+// ---- running order (optional, from the overrides): a scene lane plus the phases that go with
+// it, written as a complete alternative body (sections, cues, scenes) so the default track above
+// stays exactly as it is. The app uses it only with ?scenes=1.
+let runningOrder = null;
+if (overrides && overrides.runningOrder) {
+    const ro = overrides.runningOrder;
+    const roSecs = secOut.map(s => {
+        const ph = ro.phases && ro.phases[String(s.start)];
+        const x = { ...s };
+        if (ph) { if (ph.length) x.phases = ph; else delete x.phases; }
+        return x;
+    });
+    setToward(roSecs);
+    const roScenes = (ro.scenes || []).map(e => ({ ...e }));
+    runningOrder = { ...(ro.note ? { note: ro.note } : {}), sections: roSecs, scenes: roScenes, cues: buildCues(roSecs, roScenes) };
+}
 
 // section label for humans: kind + mm:ss
 const mmss = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
@@ -298,6 +325,7 @@ const result = {
     tempo, beatOffset: +((f2t(originF)) % (60 / tempo)).toFixed(3), barOrigin: f2t(originF),
     sections: secOut,
     cues,
+    ...(runningOrder ? { runningOrder } : {}),
     envelopes: { rateHz: 2, ...env2 },
 };
 mkdirSync(dirname(out), { recursive: true });

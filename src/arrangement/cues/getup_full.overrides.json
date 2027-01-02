@@ -1,5 +1,21 @@
 {
   "note": "Hand corrections for getup_full.audio.m4a, applied after detection (scripts/arrangement-analyze.mjs --overrides). Boundaries 13.050-136.858, 296.356 and 312.541 are the detector's own (snapped to kick onsets); the peak/glide split of the second drop (224.609, 258.539) is added by hand at bar lines, from the per-bar energy table (densest percussion 3:45-4:19); 312.541 is relabelled from 'peak' to the finale drop (the sub-bass returns for two bars). Mood ids name the environment presets in src/arrangement/moods.js. DROP 2 phases are a SUGGESTION (2026-12-31), to be edited by hand: surge, then bloom (pink/violet) blended in over bars 16-20, then crest blended in over bars 36-44, ending where the peak section (crest) starts; bars count from the section start at the track tempo.",
+  "runningOrder": {
+    "note": "Scene lane for 'Get Up' (used only with ?scenes=1; the default track above is unaffected). SUGGESTED bars, edit freely: 0:13 outline, fading in over 2 bars, in cyan (tide); 1:15 cut to solid, starting cyan and blending to bloom (pink) over bars 8-16; 2:17 cut to world with bloom held across the cut (the 1-bar gap before it is bloom too), then surge from bar 16 (8-bar blend) and crest from bar 36 (8-bar blend), ending where the peak (crest) starts; 4:56 outline in dusk, blending over 4 bars; 5:13 cut to world + outline for the finale. Phases below replace the section's phases in the running order only.",
+    "scenes": [
+      { "start": 13.05,   "scenes": "outline",              "transition": { "style": "blend", "bars": 2 } },
+      { "start": 74.954,  "scenes": "solid",                "transition": { "style": "cut" } },
+      { "start": 136.858, "scenes": "world",                "transition": { "style": "cut" } },
+      { "start": 296.356, "scenes": "outline",              "transition": { "style": "blend", "bars": 4 } },
+      { "start": 312.541, "scenes": ["world", "outline"],   "transition": { "style": "cut" } }
+    ],
+    "phases": {
+      "13.05":   [ { "mood": "tide", "bar": 0 } ],
+      "74.954":  [ { "mood": "tide", "bar": 0 }, { "mood": "bloom", "bar": 8, "blendBars": 8 } ],
+      "134.56":  [ { "mood": "bloom", "bar": 0 } ],
+      "136.858": [ { "mood": "bloom", "bar": 0 }, { "mood": "surge", "bar": 16, "blendBars": 8 }, { "mood": "crest", "bar": 36, "blendBars": 8 } ]
+    }
+  },
   "sections": [
     { "start": 0,       "end": 13.05,   "kind": "silence",   "mood": "void",    "label": "pre-roll silence" },
     { "start": 13.05,   "end": 44.954,  "kind": "intro",     "mood": "pulse",   "label": "intro: kick and bass, no sub, sparse mids (hand drums prominent)" },

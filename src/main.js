@@ -11,6 +11,8 @@ import Stats from "three/addons/libs/stats.module";
 
 import loadManager from "./setup/setupLoadManager";
 import setupScene from "./setup/setupScene";
+import SceneDirector from "./scenes/SceneDirector.js";
+import { spinRing } from "./scenes/ring.js";
 import setupPortalClippingPlanes from "./setup/setupPortalClippingPlanes";
 import setupVideoLayerManager from "./setup/setupVideoLayerManager";
 import setupGridEnvironment from "./setup/setupGridEnvironment";
@@ -78,8 +80,12 @@ setTimeout(function init () {
     console.log("Initiate WebXR Layers scene (passthrough-first: immersive-ar + optional layers).");
 
     let camera, controls, renderer, player, video, videoLayerManager, subtitlePanel, audioSync;
+    /** ?debug=1: the panels stay visible when the Y button hides the grid. */
+    const DEBUG_MODE = new URLSearchParams(window.location.search).get('debug') === '1';
     /** Set once the arrangement world is loaded; startLive() turns the microphone on. */
     let arrangementApi = null;
+    /** The weighted set of scenes (src/scenes/SceneDirector.js); created in setupEnvironment. */
+    let sceneDirector = null;
 
     const body = document.body;
 
@@ -228,6 +234,23 @@ setTimeout(function init () {
         audioSync = setupAudioSync(video, audioElement);
     }
 
+    // `?start=<seconds>`: a TESTING AID for the recording (file only; a live WebRTC stream cannot
+    // start anywhere but now). It only moves the soundtrack's position once, before anything
+    // plays; the sound is the clock, so setupAudioSync's start-up alignment puts the picture at
+    // (start - video delay) as usual, and the cue track resyncs to the new time. Ignored with
+    // ?pipeline=buffer, whose file source reads the video from its beginning.
+    const startAtSeconds = Number(new URLSearchParams(window.location.search).get('start'));
+    if (!useBufferPipeline && Number.isFinite(startAtSeconds) && startAtSeconds > 0) {
+        const applyStart = () => {
+            audioElement.currentTime = startAtSeconds;
+            // the paused preview frame: where the picture will be when playback starts
+            video.currentTime = Math.max(0, startAtSeconds - (audioSync ? audioSync.offsetMs : 0) / 1000);
+            console.log(`[start] recording positioned at ${startAtSeconds} s (picture at start - video delay)`);
+        };
+        if (audioElement.readyState >= 1) applyStart();
+        else audioElement.addEventListener('loadedmetadata', applyStart, { once: true });
+    }
+
     // document.body.appendChild(video);
     // video.loop = true;
     // video.src = assetUrl('assets/videos/Lake_Champlain.webm');  // via src/config/assetBase.js
@@ -332,7 +355,11 @@ setTimeout(function init () {
         world.addComponent(videoEntity, VideoLayerTransform.type, VideoLayerTransform.create());
         world.registerSystem(new VideoLayerMovementSystem(controllers, stationaryContent));
 
-        const updateScene = await setupScene(scene, camera, controllers, player, stationaryContent, videoLayerManager, audioSync);
+        // What is showing: a weighted set of scenes (src/scenes/), one director per page. On a
+        // restored WebGL context setupEnvironment runs again: the old scenes are freed first.
+        if (sceneDirector) sceneDirector.dispose();
+        sceneDirector = new SceneDirector({ renderer, camera, scene, parent: stationaryContent, getTime: () => audioElement.currentTime, ring: { object: rotatingTorus, spin: spinRing } });
+        const updateScene = await setupScene(scene, camera, controllers, player, stationaryContent, videoLayerManager, audioSync, sceneDirector);
 
         // The world visualizes the music's arrangement (src/arrangement/). On by default;
         // ?world=baseline (or any value other than "arrangement") skips loading it.
@@ -349,6 +376,7 @@ setTimeout(function init () {
                 getQuadLayer: () => xrLayerQuadVideo,
                 quadSize: { w: 2064 * 0.00090579710, h: 2208 * 0.00090579710 },
                 torus: rotatingTorus,
+                director: sceneDirector,
             });
         }
 
@@ -370,6 +398,12 @@ setTimeout(function init () {
         // ?debug=1: read-only handle for testing the pointer (e.g. aiming an emulated controller)
         if (new URLSearchParams(window.location.search).get('debug') === '1') {
             window.__xrGui = { pointer: guiPointer, selector: sourceSelector.mesh, slider: videoDelaySlider.mesh };
+            // the grid / video offsets, the ring and the panels the Y button hides
+            window.__layout = {
+                grid: () => world.getComponent('stationaryGrid', 'GridTransform'),
+                video: () => world.getComponent('videoLayer', 'VideoLayerTransform'),
+                ring: rotatingTorus, stats: statsMesh, panel: subtitlePanel.group, stationary: stationaryContent,
+            };
         }
 
         /**
@@ -456,10 +490,17 @@ setTimeout(function init () {
             if (Array.isArray(data) && data.length > 0) {
                 for (const event of data) {
                     if (event.action === "toggle_grid") {
+                        // The Y button: the grid (scene grid edit mode), and with it the FPS panel
+                        // and the subtitle / widget panel. Press Y again to bring them all back.
+                        // With ?debug=1 only the grid goes: the panels and the debug readout stay.
+                        // XRGuiPointer ignores widgets whose panel is hidden.
                         const gt = world.getComponent('stationaryGrid', 'GridTransform');
                         if (gt) {
                             gt.showGrid = !gt.showGrid;
                             stationaryContent.edit = gt.showGrid;
+                            const panels = gt.showGrid || DEBUG_MODE;
+                            statsMesh.visible = panels;
+                            if (subtitlePanel) subtitlePanel.group.visible = panels;
                         }
                     } else if (
                         typeof event.action === "string"

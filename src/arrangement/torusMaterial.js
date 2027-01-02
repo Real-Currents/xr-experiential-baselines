@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RING_SCALE, RING_SWELL_MAX_M } from '../scenes/ring.js';
 
 /**
  * Audio-reactive material for the revolving torus (the default world; with ?world=baseline the
@@ -19,12 +20,14 @@ import * as THREE from 'three';
  */
 
 const R_MAJOR = 6.5, R_TUBE = 3.0;   // must match the torus geometry
+/** The swell cap in geometry units (0.45 when the ring was 2x; 0.18 at 5x). */
+const SWELL_MAX = RING_SWELL_MAX_M / RING_SCALE;
 
 const VERT_PARS = `
 uniform float uTime; uniform float uBass; uniform float uSub; uniform float uMid; uniform float uHigh; uniform float uKick;
 uniform float uAmp; uniform float uFreq; uniform float uSpeed; uniform float uTwist; uniform float uDropAge;
 uniform vec4 uRipples[6];   // x = u angle, y = v angle, z = birth (s, audio clock), w = strength
-uniform float uR; uniform float uRt; uniform float uDispScale;
+uniform float uR; uniform float uRt; uniform float uDispScale; uniform float uSwellMax;
 varying vec3 vWorldPosA;
 varying float vDisp;
 const float TAU_ = 6.283185307;
@@ -56,9 +59,10 @@ float displaceAt (float u, float v) {
         float k = uDropAge;
         d += 0.55 * sin(u * 6.0 - k * 7.0) * exp(-k * 1.2) + 0.25 * sin(v * 2.0 + k * 5.0) * exp(-k * 1.6);
     }
-    // the torus is scaled 2x (setupScene.js): uDispScale keeps world-space motion moderate, and
-    // the clamp guarantees the surface stays >= 1.1 m from the viewer (2 m clearance - 0.9 m)
-    return clamp(d * uDispScale, -0.45, 0.45);
+    // in geometry units; the torus is scaled RING_SCALE x (src/scenes/ring.js). uSwellMax caps the
+    // world-space swell at RING_SWELL_MAX_M (0.9 m, as when the ring was 2x) whatever the scale,
+    // which keeps the surface >= 1.6 m from the viewer; uDispScale keeps the same share of the cap.
+    return clamp(d * uDispScale, -uSwellMax, uSwellMax);
 }
 `;
 
@@ -114,7 +118,7 @@ export function createArrangementTorus () {
         uTime: { value: 0 }, uBass: { value: 0 }, uSub: { value: 0 }, uMid: { value: 0 }, uHigh: { value: 0 }, uKick: { value: 0 },
         uAmp: { value: 0 }, uFreq: { value: 1 }, uSpeed: { value: 0.3 }, uTwist: { value: 0 }, uDropAge: { value: 99 },
         uRipples: { value: Array.from({ length: 6 }, () => new THREE.Vector4(0, 0, -1, 0)) },
-        uR: { value: R_MAJOR }, uRt: { value: R_TUBE }, uDispScale: { value: 0.5 },
+        uR: { value: R_MAJOR }, uRt: { value: R_TUBE }, uDispScale: { value: 0.5 * SWELL_MAX / 0.45 }, uSwellMax: { value: SWELL_MAX },
         uColA: { value: new THREE.Color(0.05, 0.1, 0.2) }, uColB: { value: new THREE.Color(0.2, 0.8, 0.9) }, uColC: { value: new THREE.Color(0.6, 0.3, 0.9) },
         uHue: { value: 0 }, uGlow: { value: 0.3 },
     }]);

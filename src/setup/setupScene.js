@@ -5,6 +5,9 @@ import loadManager from "../setup/setupLoadManager";
 import { assetUrl } from "../config/assetBase";
 
 import rotatingTorus from "../objects/rotatingTorus";
+import { registerScene, sceneFactories } from "../scenes/index.js";
+import createSolidScene from "../scenes/solidScene.js";
+import { RING_SCALE, spinRing } from "../scenes/ring.js";
 
 import defaultVertexShader from "../shaders/default/vertexShader.glsl";
 import defaultFragmentShader from "../shaders/default/fragmentShader.glsl";
@@ -43,10 +46,11 @@ const torusUniforms = {
  */
 function setupSceneLights(scene) {
 
-    // Remove lights from a previous setupScene() call so they do not stack.
+    // Remove the stage lights from a previous setupScene() call so they do not stack. Only the
+    // stage's own (tagged) lights: scenes bring and free their own lights (see src/scenes/).
     const existingLights = [];
     scene.traverse((node) => {
-        if (node.isLight) existingLights.push(node);
+        if (node.isLight && node.userData.stageLight) existingLights.push(node);
     });
     for (const light of existingLights) {
         if (light.parent) light.parent.remove(light);
@@ -62,6 +66,7 @@ function setupSceneLights(scene) {
     const ambientLight = new THREE.AmbientLight(0xffffff, 0.3);
     scene.add(ambientLight);
 
+    for (const l of [hemisphereLight, directionalLight, ambientLight]) { l.userData.stageLight = true; l.userData.baseIntensity = l.intensity; }
     return { hemisphereLight, directionalLight, ambientLight };
 }
 
@@ -93,6 +98,33 @@ function prepareGloveForCamera (gltfScene) {
 
 }
 
+/**
+ * Each glove's roll around its forearm (the axis of the straight wrist and forearm), in degrees
+ * (John, 2027-01-01). The axis points from the wrist to the fingertips (the glove's mesh -Z,
+ * forward along the controller), and the angle follows the right-hand rule around it, so as the
+ * wearer sees it: -45 on the left glove turns it counter-clockwise, +45 on the right clockwise,
+ * both toward thumbs-up. It pivots on the glove's own centre line, so the hand does not swing.
+ */
+const GLOVE_ROLL_DEG = { glove_01: -45, glove_02: 45 };
+
+/** Wraps a loaded glove in a group that rolls it around its forearm axis. */
+function rollAboutForearm (gltfScene, degrees) {
+    let mesh = null;
+    gltfScene.traverse((node) => { if (!mesh && node.isMesh) mesh = node; });
+    const roll = new THREE.Group();
+    roll.name = "gloveRoll";
+    if (!mesh) { roll.add(gltfScene); return roll; }
+    gltfScene.updateMatrixWorld(true);
+    mesh.geometry.computeBoundingBox();
+    const centre = mesh.geometry.boundingBox.getCenter(new THREE.Vector3()).applyMatrix4(mesh.matrixWorld);
+    const axis = new THREE.Vector3(0, 0, -1).transformDirection(mesh.matrixWorld); // wrist -> fingertips
+    roll.position.copy(centre);
+    roll.quaternion.setFromAxisAngle(axis, THREE.MathUtils.degToRad(degrees));
+    gltfScene.position.sub(centre);
+    roll.add(gltfScene);
+    return roll;
+}
+
 export default async function setupScene (
     scene,
     camera,
@@ -100,8 +132,15 @@ export default async function setupScene (
     player,
     stationaryContent,
     videoLayerManager,
-    audioSync = null
+    audioSync = null,
+    sceneDirector = null
 ) {
+
+    // The stage is set up here once, whatever is showing: camera and player, gloves, the stage
+    // lights, controllers, the start_video / toggle_grid events. What is showing is a weighted
+    // set of scenes (src/scenes/), run by sceneDirector; with nothing else registered it is
+    // today's scene, "solid": the shared ring.
+    if (!sceneFactories().has('solid')) registerScene('solid', createSolidScene);
 
     // Stationary (orientation-only) content lives under stationaryContent in main.js; this subtree stays full 6DoF.
     // Future: reparent chosen nodes under the same group or duplicate the V-offset pattern for those objects.
@@ -118,17 +157,18 @@ export default async function setupScene (
     // Load the glove model
     gltfLoader.load(assetUrl('assets/glove_01.glb'), (gltf) => {
         prepareGloveForCamera(gltf.scene);
-        gloveGroup_01.add(gltf.scene);
+        gloveGroup_01.add(rollAboutForearm(gltf.scene, GLOVE_ROLL_DEG.glove_01));
     });
 
     // Load the glove model
     gltfLoader.load(assetUrl('assets/glove_02.glb'), (gltf) => {
         prepareGloveForCamera(gltf.scene);
-        gloveGroup_02.add(gltf.scene);
+        gloveGroup_02.add(rollAboutForearm(gltf.scene, GLOVE_ROLL_DEG.glove_02));
     });
 
-    // Scene lighting for the PBR glove materials (they render black without it)
-    setupSceneLights(scene);
+    // Scene lighting for the PBR glove materials (they render black without it): the stage lights
+    const stageLights = setupSceneLights(scene);
+    if (sceneDirector) sceneDirector.setStageLights(Object.values(stageLights));
 
     const sceneGroup = new THREE.Group();
 
@@ -153,13 +193,13 @@ export default async function setupScene (
 
     // Place objects
     rotatingTorus.position.copy(new THREE.Vector3(0.0, 0.5, -5.0));
-    // 2x the geometry (ring 13 m, tube 6 m; John, 2026-12-31). The viewer sits 5 m from the
-    // centre, so the nearest surface is 13 - 5 - 6 = 2 m away at any rotation (at 1x the viewer
-    // was inside the tube at times), and every torus point is >= 7 m from the centre while the
-    // VideoPlane lies within 5 m of it: the torus can no longer cover the video.
-    rotatingTorus.scale.setScalar(2);
+    // RING_SCALE x the geometry (src/scenes/ring.js: 5, a hole 35 m across; John, 2027-01-01;
+    // it was 2 on 2026-12-31). The viewer sits 5 m from the centre (up to 15 m with the grid's
+    // offset), and the inner surface is >= 16.6 m from it, so >= 1.6 m from the viewer.
+    rotatingTorus.scale.setScalar(RING_SCALE);
     rotatingTorus.name = "spawned-torus-" + Date.now();
     stationaryContent.add(rotatingTorus);
+    if (sceneDirector) sceneDirector.prepareAll();
 
     return function updateScene (currentSession, delta, time, sceneDataIn, sceneDataOut) {
 
@@ -220,7 +260,8 @@ export default async function setupScene (
         // 4. Preserve existing children: never set stationaryContent.visible = false globally.
         //    Target specific children only (by name, userData, or via stationaryContent.gridMeshes).
 
-        rotatingTorus.rotX(0.01);
-        rotatingTorus.rotY(0.01);
+        // the scenes (weighted set) and the shared ring, turned by the audio time
+        if (sceneDirector) sceneDirector.update(delta);
+        else spinRing(time);
     }
 }

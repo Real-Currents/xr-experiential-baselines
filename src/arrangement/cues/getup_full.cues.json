@@ -2,7 +2,7 @@
  "version": 1,
  "source": "getup_full.audio.m4a",
  "generatedBy": "scripts/arrangement-analyze.mjs",
- "generatedAt": "2027-01-01T03:26:32.036Z",
+ "generatedAt": "2027-01-01T03:47:44.906Z",
  "handCorrected": true,
  "duration": 326.73,
  "tempo": 120.25,
@@ -274,6 +274,408 @@
    "until": 326.73
   }
  ],
+ "runningOrder": {
+  "note": "Scene lane for 'Get Up' (used only with ?scenes=1; the default track above is unaffected). SUGGESTED bars, edit freely: 0:13 outline, fading in over 2 bars, in cyan (tide); 1:15 cut to solid, starting cyan and blending to bloom (pink) over bars 8-16; 2:17 cut to world with bloom held across the cut (the 1-bar gap before it is bloom too), then surge from bar 16 (8-bar blend) and crest from bar 36 (8-bar blend), ending where the peak (crest) starts; 4:56 outline in dusk, blending over 4 bars; 5:13 cut to world + outline for the finale. Phases below replace the section's phases in the running order only.",
+  "sections": [
+   {
+    "start": 0,
+    "end": 13.05,
+    "kind": "silence",
+    "mood": "void",
+    "label": "pre-roll silence"
+   },
+   {
+    "start": 13.05,
+    "end": 44.954,
+    "kind": "intro",
+    "mood": "pulse",
+    "label": "intro: kick and bass, no sub, sparse mids (hand drums prominent)",
+    "phases": [
+     {
+      "mood": "tide",
+      "bar": 0
+     }
+    ]
+   },
+   {
+    "start": 44.954,
+    "end": 73.05,
+    "kind": "build",
+    "mood": "tide",
+    "label": "sub-bass enters, energy rising toward drop 1",
+    "toward": "tide"
+   },
+   {
+    "start": 73.05,
+    "end": 74.954,
+    "kind": "gap",
+    "mood": "breath",
+    "label": "1-bar tension gap: sub drops out",
+    "toward": "tide"
+   },
+   {
+    "start": 74.954,
+    "end": 134.56,
+    "kind": "drop",
+    "mood": "bloom",
+    "label": "DROP 1",
+    "strength": 1,
+    "phases": [
+     {
+      "mood": "tide",
+      "bar": 0
+     },
+     {
+      "mood": "bloom",
+      "bar": 8,
+      "blendBars": 8
+     }
+    ]
+   },
+   {
+    "start": 134.56,
+    "end": 136.858,
+    "kind": "gap",
+    "mood": "breath",
+    "label": "1-bar gap: sub drops out",
+    "toward": "bloom",
+    "phases": [
+     {
+      "mood": "bloom",
+      "bar": 0
+     }
+    ]
+   },
+   {
+    "start": 136.858,
+    "end": 224.609,
+    "kind": "drop",
+    "mood": "surge",
+    "label": "DROP 2 (re-drop)",
+    "strength": 0.8,
+    "phases": [
+     {
+      "mood": "bloom",
+      "bar": 0
+     },
+     {
+      "mood": "surge",
+      "bar": 16,
+      "blendBars": 8
+     },
+     {
+      "mood": "crest",
+      "bar": 36,
+      "blendBars": 8
+     }
+    ]
+   },
+   {
+    "start": 224.609,
+    "end": 258.539,
+    "kind": "peak",
+    "mood": "crest",
+    "label": "peak: densest percussion"
+   },
+   {
+    "start": 258.539,
+    "end": 296.356,
+    "kind": "ease",
+    "mood": "glide",
+    "label": "easing, groove continues"
+   },
+   {
+    "start": 296.356,
+    "end": 312.541,
+    "kind": "breakdown",
+    "mood": "dusk",
+    "label": "bass drains away, sparse like the intro"
+   },
+   {
+    "start": 312.541,
+    "end": 320.412,
+    "kind": "drop",
+    "mood": "finale",
+    "label": "finale: sub and highs return for two bars",
+    "strength": 0.45
+   },
+   {
+    "start": 320.412,
+    "end": 326.73,
+    "kind": "silence",
+    "mood": "void",
+    "label": "end"
+   }
+  ],
+  "scenes": [
+   {
+    "start": 13.05,
+    "scenes": "outline",
+    "transition": {
+     "style": "blend",
+     "bars": 2
+    }
+   },
+   {
+    "start": 74.954,
+    "scenes": "solid",
+    "transition": {
+     "style": "cut"
+    }
+   },
+   {
+    "start": 136.858,
+    "scenes": "world",
+    "transition": {
+     "style": "cut"
+    }
+   },
+   {
+    "start": 296.356,
+    "scenes": "outline",
+    "transition": {
+     "style": "blend",
+     "bars": 4
+    }
+   },
+   {
+    "start": 312.541,
+    "scenes": [
+     "world",
+     "outline"
+    ],
+    "transition": {
+     "style": "cut"
+    }
+   }
+  ],
+  "cues": [
+   {
+    "t": 0,
+    "type": "section",
+    "kind": "silence",
+    "mood": "void",
+    "until": 13.05
+   },
+   {
+    "t": 0,
+    "type": "grid",
+    "tempo": 120.25,
+    "beatOffset": 0.077
+   },
+   {
+    "t": 13.05,
+    "type": "section",
+    "kind": "intro",
+    "mood": "pulse",
+    "until": 44.954,
+    "phases": [
+     {
+      "mood": "tide",
+      "bar": 0
+     }
+    ]
+   },
+   {
+    "t": 13.05,
+    "type": "scene",
+    "scenes": "outline",
+    "transition": {
+     "style": "blend",
+     "bars": 2
+    }
+   },
+   {
+    "t": 44.954,
+    "type": "section",
+    "kind": "build",
+    "mood": "tide",
+    "until": 73.05,
+    "toward": "tide"
+   },
+   {
+    "t": 44.954,
+    "type": "build",
+    "until": 73.05,
+    "mood": "tide"
+   },
+   {
+    "t": 73.05,
+    "type": "section",
+    "kind": "gap",
+    "mood": "breath",
+    "until": 74.954,
+    "toward": "tide"
+   },
+   {
+    "t": 73.05,
+    "type": "breakdown",
+    "until": 74.954,
+    "mood": "breath"
+   },
+   {
+    "t": 74.954,
+    "type": "section",
+    "kind": "drop",
+    "mood": "bloom",
+    "until": 134.56,
+    "strength": 1,
+    "phases": [
+     {
+      "mood": "tide",
+      "bar": 0
+     },
+     {
+      "mood": "bloom",
+      "bar": 8,
+      "blendBars": 8
+     }
+    ]
+   },
+   {
+    "t": 74.954,
+    "type": "drop",
+    "mood": "bloom"
+   },
+   {
+    "t": 74.954,
+    "type": "scene",
+    "scenes": "solid",
+    "transition": {
+     "style": "cut"
+    }
+   },
+   {
+    "t": 134.56,
+    "type": "section",
+    "kind": "gap",
+    "mood": "breath",
+    "until": 136.858,
+    "toward": "bloom",
+    "phases": [
+     {
+      "mood": "bloom",
+      "bar": 0
+     }
+    ]
+   },
+   {
+    "t": 134.56,
+    "type": "breakdown",
+    "until": 136.858,
+    "mood": "breath"
+   },
+   {
+    "t": 136.858,
+    "type": "section",
+    "kind": "drop",
+    "mood": "surge",
+    "until": 224.609,
+    "strength": 0.8,
+    "phases": [
+     {
+      "mood": "bloom",
+      "bar": 0
+     },
+     {
+      "mood": "surge",
+      "bar": 16,
+      "blendBars": 8
+     },
+     {
+      "mood": "crest",
+      "bar": 36,
+      "blendBars": 8
+     }
+    ]
+   },
+   {
+    "t": 136.858,
+    "type": "drop",
+    "mood": "surge"
+   },
+   {
+    "t": 136.858,
+    "type": "scene",
+    "scenes": "world",
+    "transition": {
+     "style": "cut"
+    }
+   },
+   {
+    "t": 224.609,
+    "type": "section",
+    "kind": "peak",
+    "mood": "crest",
+    "until": 258.539
+   },
+   {
+    "t": 224.609,
+    "type": "lift",
+    "mood": "crest"
+   },
+   {
+    "t": 258.539,
+    "type": "section",
+    "kind": "ease",
+    "mood": "glide",
+    "until": 296.356
+   },
+   {
+    "t": 296.356,
+    "type": "section",
+    "kind": "breakdown",
+    "mood": "dusk",
+    "until": 312.541
+   },
+   {
+    "t": 296.356,
+    "type": "breakdown",
+    "until": 312.541,
+    "mood": "dusk"
+   },
+   {
+    "t": 296.356,
+    "type": "scene",
+    "scenes": "outline",
+    "transition": {
+     "style": "blend",
+     "bars": 4
+    }
+   },
+   {
+    "t": 312.541,
+    "type": "section",
+    "kind": "drop",
+    "mood": "finale",
+    "until": 320.412,
+    "strength": 0.45
+   },
+   {
+    "t": 312.541,
+    "type": "drop",
+    "mood": "finale"
+   },
+   {
+    "t": 312.541,
+    "type": "scene",
+    "scenes": [
+     "world",
+     "outline"
+    ],
+    "transition": {
+     "style": "cut"
+    }
+   },
+   {
+    "t": 320.412,
+    "type": "section",
+    "kind": "silence",
+    "mood": "void",
+    "until": 326.73
+   }
+  ]
+ },
  "envelopes": {
   "rateHz": 2,
   "sub": [

@@ -37,7 +37,7 @@ const P=prog(ray),A=prog(T.Common+T['Buffer A']),B=prog(T.Common+T['Buffer B']),
 const PX=link(VS_XR,H+'#define SKY_OPACITY '+XR_SKY_OPACITY.toFixed(3)+'\n'+ray+M_XR),AD=prog('#define DOME\n'+T.Common+T['Buffer A']),PD=link(VS_XR,FS_DOME);
 const tex=(f,w,h,F,t,d)=>{const x=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,x);gl.texImage2D(gl.TEXTURE_2D,0,f,w,h,0,F,t,d);for(const q of[gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,q,gl.LINEAR);for(const q of[gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,q,gl.CLAMP_TO_EDGE);return x;};
 const fft=new Uint8Array(1024),F8=fft.subarray(0,512),W8=fft.subarray(512),aT=tex(gl.R8,512,2,gl.RED,gl.UNSIGNED_BYTE,fft);
-let bufs=null,bufW=0,bufH=0,an=null,mode=1,f=0,last=performance.now(),t0=last,n=0,tn=last,xrs=null,xrRef=null;
+let bufs=null,bufW=0,bufH=0,an=null,mode=1,f=0,last=performance.now(),t0=last,n=0,tn=last,xrs=null,xrRef=null,xrInfo='',xrErr=null,xrMode='',xrNote='';
 // Feedback buffers (rim + feedback): window size on the desktop, XR_DOME_PX square in XR.
 const size=(w,h)=>{if(!xrs&&(c.width!==w||c.height!==h)){c.width=w;c.height=h;}if(!bufs||bufW!==w||bufH!==h){if(bufs)bufs.forEach(b=>{gl.deleteTexture(b.t);gl.deleteFramebuffer(b.f);});bufs=[0,1,2].map(()=>{const t=tex(gl.RGBA32F,w,h,gl.RGBA,gl.FLOAT,null),b=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,b);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0);return{t,f:b};});bufW=w;bufH=h;f=0;}};
 const winSize=()=>{const s=Math.min(1,1080/innerHeight);return[Math.max(128,Math.round(innerWidth*s)),Math.round(innerHeight*s)];};
@@ -49,7 +49,7 @@ const clockNow=now=>!an?(now-t0)/1000:live?ax.currentTime:au.currentTime;
 // Paused: silence in the texture, so the shaders fall back to their idle motion.
 const upload=()=>{const on=an&&playing();if(on||F8[0]||F8[8]||W8[0]!==128){if(on){an.getByteFrequencyData(F8);an.getByteTimeDomainData(W8);}else{F8.fill(0);W8.fill(128);}gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,aT);gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,512,2,gl.RED,gl.UNSIGNED_BYTE,fft);}};
 const feedback=(t,dt,pa=A)=>{const[a,x,y]=bufs;draw(pa,a.f,[aT],t,dt,bufW,bufH);draw(B,y.f,[a.t,x.t],t,dt,bufW,bufH);bufs=[a,y,x];return y.t;};
-const stat=(now,t,w,h)=>{f++;n++;if(now-tn>1000){$('s').textContent=Math.round(n*1000/(now-tn))+' fps, '+w+'x'+h+(xrs?' per eye (XR)':'')+', '+t.toFixed(1)+' s';n=0;tn=now;}};
+const stat=(now,t,w,h)=>{f++;n++;if(now-tn>1000){$('s').textContent=Math.round(n*1000/(now-tn))+' fps, '+w+'x'+h+(xrs?' per eye, '+xrInfo:'')+', '+t.toFixed(1)+' s'+(xrNote&&!xrs?' · '+xrNote:'');n=0;tn=now;}};
 const loop=now=>{requestAnimationFrame(loop);if(xrs)return;const[w,h]=winSize();size(w,h);const dt=(now-last)/1000;last=now;const t=clockNow(now);upload();
  if(mode===1)draw(P,null,[aT],t,dt);else{const bt=feedback(t,dt);draw(I,null,[bt],t,dt);}stat(now,t,c.width,c.height);};
 // ---------------------------------------------------------------- WebXR
@@ -59,7 +59,11 @@ const drawEye=(v,vp,t,dt,dome)=>{gl.viewport(vp.x,vp.y,vp.width,vp.height);const
  gl.uniformMatrix4fv(uni(p,'uProj'),false,v.projectionMatrix);gl.uniformMatrix4fv(uni(p,'uEyeToWorld'),false,v.transform.matrix);
  if(!dome){const e=v.transform.position;gl.uniform3f(uni(p,'uEye'),e.x,e.y,e.z);gl.uniform2f(uni(p,'uOrigin'),vp.x,vp.y);}gl.drawArrays(gl.TRIANGLES,0,3);};
 const target=x=>{gl.bindFramebuffer(gl.FRAMEBUFFER,xl.fb);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,x,0);};
-const xrFrame=(now,frame)=>{const s=frame.session;s.requestAnimationFrame(xrFrame);const pose=frame.getViewerPose(xrRef);if(!pose)return;
+const xrFrame=(now,frame)=>{const s=frame.session;s.requestAnimationFrame(xrFrame);try{xrDraw(now,frame,s);}catch(e){
+ // a frame that throws submits nothing (the headset shows black): note it once, and if it came from the layers path, drop to one XRWebGLLayer
+ if(!xrErr){xrErr=e;console.error('[player] XR frame failed:',e);}
+ if(xl){console.warn('[player] falling back to one XRWebGLLayer');gl.deleteFramebuffer(xl.fb);xl=null;baseLayer(s);xrInfo=xrMode+', XRWebGLLayer (layers failed)';}}};
+const xrDraw=(now,frame,s)=>{const pose=frame.getViewerPose(xrRef);if(!pose)return;
  const dt=(now-last)/1000;last=now;const t=clockNow(now);upload();
  let dome=null;if(mode===2){size(XR_DOME_PX,XR_DOME_PX);dome=feedback(t,dt,AD);}
  let vw=0,vh=0;
@@ -75,18 +79,29 @@ const XR_SCALE=0.7;
 // Size of the rim + feedback dome image in XR (180 x 180 degrees). Also a starting point; its
 // three float feedback buffers take 16 bytes a pixel each (about 50 MB at 1024).
 const XR_DOME_PX=1024;
-const endXR=()=>{if(xl)gl.deleteFramebuffer(xl.fb);xl=null;xrs=null;xrRef=null;$('xr').textContent='Enter XR';};
-const enterXR=async()=>{if(xrs){xrs.end();return;}if(!playing())play().catch(e=>console.error(e));   // the click is the gesture the audio needs; not awaited: the session must not wait for the mic
- // AR first, like the app: rim + feedback is transparent where black, so passthrough shows behind it
- const type=await navigator.xr.isSessionSupported('immersive-ar')?'immersive-ar':'immersive-vr';
- const s=await navigator.xr.requestSession(type,{optionalFeatures:['layers']});await gl.makeXRCompatible();xrRef=await s.requestReferenceSpace('local');
+const endXR=()=>{if(xl)gl.deleteFramebuffer(xl.fb);xl=null;xrs=null;xrRef=null;$('xr').textContent='Enter XR';
+ // the page is not visible in the headset: say afterwards what the session was, and any frame error
+ xrNote='last XR: '+xrInfo+(xrErr?' ('+xrErr.message+')':'');};
+const baseLayer=s=>{const L=new XRWebGLLayer(s,gl,{antialias:false,depth:false,framebufferScaleFactor:XR_SCALE});if('fixedFoveation'in L)L.fixedFoveation=1;s.updateRenderState({baseLayer:L});};
+// Like the app: ask for immersive-ar straight from the click (no await before it, so the click's user
+// activation still holds). Only if the browser refuses AR, fall back to VR, and say so.
+const requestXR=async()=>{try{const s=await navigator.xr.requestSession('immersive-ar',{optionalFeatures:['layers']});xrMode='immersive-ar';return s;}
+ catch(e){console.warn('[player] immersive-ar refused, trying immersive-vr:',e);xrErr=new Error('immersive-ar refused ('+e.message+'), used VR');const s=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['layers']});xrMode='immersive-vr';return s;}};
+const enterXR=async()=>{if(xrs){xrs.end();return;}xrErr=null;
+ // AR first, like the app: rim + feedback is transparent where black, so passthrough shows behind it.
+ // The session is requested before the audio starts, so a mic prompt cannot get in its way.
+ const sp=requestXR();if(!playing())play().catch(e=>console.error(e));   // same click: the gesture the audio needs; not awaited
+ const s=await sp;await gl.makeXRCompatible();xrRef=await s.requestReferenceSpace('local');
  if(s.enabledFeatures&&s.enabledFeatures.includes('layers')&&'XRWebGLBinding'in window){try{const bd=new XRWebGLBinding(s,gl);
    const proj=bd.createProjectionLayer({textureType:'texture',colorFormat:gl.RGBA8,depthFormat:0,scaleFactor:XR_SCALE});if('fixedFoveation'in proj)proj.fixedFoveation=1;
    // the half-sphere: 180 x 180 degrees, infinitely far, facing -Z of the starting pose
    const eq=bd.createEquirectLayer({space:xrRef,viewPixelWidth:XR_DOME_PX,viewPixelHeight:XR_DOME_PX,layout:'mono',radius:0,centralHorizontalAngle:Math.PI,upperVerticalAngle:Math.PI/2,lowerVerticalAngle:-Math.PI/2});
-   xl={bd,proj,eq,fb:gl.createFramebuffer(),shown:null};}catch(e){console.warn('WebXR layers unavailable, using one XRWebGLLayer:',e);xl=null;}}
- if(!xl){const L=new XRWebGLLayer(s,gl,{antialias:false,depth:false,framebufferScaleFactor:XR_SCALE});if('fixedFoveation'in L)L.fixedFoveation=1;s.updateRenderState({baseLayer:L});}
- console.log('[player] XR',s.mode,xl?'with WebXR layers (projection + equirect)':'with one XRWebGLLayer (shader dome)');xrs=s;f=0;$('xr').textContent='Exit XR';s.addEventListener('end',endXR);s.requestAnimationFrame(xrFrame);};
+   xl={bd,proj,eq,fb:gl.createFramebuffer(),shown:null};
+   // attach a layer now: a session with no layer in its render state never runs its animation frames
+   // (the headset waits on its loading screen, with no error). xrDraw swaps it when the mode changes.
+   xl.shown=mode===2?eq:proj;s.updateRenderState({layers:[xl.shown]});}catch(e){console.warn('WebXR layers unavailable, using one XRWebGLLayer:',e);xl=null;}}
+ if(!xl)baseLayer(s);xrInfo=xrMode+(xl?', WebXR layers':', XRWebGLLayer');
+ console.log('[player] XR',xrMode,xl?'with WebXR layers (projection + equirect)':'with one XRWebGLLayer (shader dome)');xrs=s;f=0;$('xr').textContent='Exit XR';s.addEventListener('end',endXR);s.requestAnimationFrame(xrFrame);};
 if(navigator.xr)Promise.all(['immersive-vr','immersive-ar'].map(m=>navigator.xr.isSessionSupported(m).catch(()=>false))).then(r=>{if(r.some(Boolean)){$('xr').hidden=false;$('xr').onclick=()=>enterXR().catch(e=>{$('s').textContent='XR: '+e.message;console.error(e);});}});
 // ---------------------------------------------------------------- sound source
 // Live input (default, as in the app): the microphone, analysed only (never played back, no
